@@ -1,0 +1,116 @@
+// The local server's settings: one small file, settings.json, in its data folder.
+//
+//   port          where it listens on this computer (5230 unless you change it)
+//   share         "this-computer" (the default): only this computer can open it.
+//                 "home-network": other devices on your home network can too, over plain HTTP
+//                 (src/worker/plainHttp.ts says what that means)
+//   gmPassword    the GM's password, asked for on the first run. It's kept as written, because
+//                 the app compares what's typed with it: the file is for this user alone
+//   loadingLines  lines shown under "Loading map…", one at a time (none by default)
+//
+// The data folder also holds everything the app keeps (data/): rooms, uploaded files, the
+// table's own things. Copying the whole folder, with the server stopped, is a backup of it all.
+
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+
+export const SHARES = ["this-computer", "home-network"];
+export const DEFAULTS = { port: 5230, share: "this-computer", gmPassword: "", loadingLines: [] };
+export const MIN_PASSWORD = 8;
+
+/** Where a user's Tabletop keeps its things, as each system would have it. TABLETOP_DATA names another folder. */
+export function dataFolder(env = process.env, platform = process.platform, home = homedir()) {
+  if (env.TABLETOP_DATA) return env.TABLETOP_DATA;
+  if (platform === "win32") return join(env.LOCALAPPDATA || join(home, "AppData", "Local"), "Tabletop");
+  if (platform === "darwin") return join(home, "Library", "Application Support", "Tabletop");
+  return join(env.XDG_DATA_HOME || join(home, ".local", "share"), "tabletop");
+}
+
+const file = (dataDir) => join(dataDir, "settings.json");
+
+/** Settings from whatever was kept, with anything missing or odd put back to its default. */
+export function cleanSettings(raw) {
+  const o = typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : {};
+  return {
+    port: Number.isInteger(o.port) && o.port > 0 && o.port < 65536 ? o.port : DEFAULTS.port,
+    share: SHARES.includes(o.share) ? o.share : DEFAULTS.share,
+    gmPassword: typeof o.gmPassword === "string" ? o.gmPassword : "",
+    loadingLines: Array.isArray(o.loadingLines) ? o.loadingLines.filter((l) => typeof l === "string" && l.trim() !== "") : [],
+  };
+}
+
+export function readSettings(dataDir) {
+  if (!existsSync(file(dataDir))) return cleanSettings({});
+  try {
+    return cleanSettings(JSON.parse(readFileSync(file(dataDir), "utf8")));
+  } catch (err) {
+    throw new Error(`${file(dataDir)} isn't valid JSON (${err.message}). Fix it, or delete it to start again with a new password.`);
+  }
+}
+
+export function writeSettings(dataDir, settings) {
+  writeFileSync(file(dataDir), `${JSON.stringify(cleanSettings(settings), null, 2)}\n`, { mode: 0o600 });
+  try {
+    chmodSync(file(dataDir), 0o600);
+  } catch {
+    // Windows keeps a user's folder to that user already.
+  }
+}
+
+/** Why a password won't do, or null when it will. */
+export function passwordProblem(password) {
+  if (password.length < MIN_PASSWORD) return `At least ${MIN_PASSWORD} characters, please.`;
+  if (password.trim() !== password) return "No spaces at the start or the end, please.";
+  return null;
+}
+
+/** One line typed at the keyboard, shown as stars. */
+function typed(question) {
+  return new Promise((resolve, reject) => {
+    const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
+    let asked = false;
+    // Whatever is typed after the question is written as stars.
+    rl._writeToOutput = (text) => {
+      if (!asked || /[\r\n]/.test(text)) rl.output.write(text);
+      else rl.output.write("*".repeat(text.length));
+    };
+    rl.on("SIGINT", () => {
+      rl.close();
+      reject(new Error("Stopped before a password was chosen."));
+    });
+    rl.question(question, (answer) => {
+      rl.close();
+      resolve(answer);
+    });
+    asked = true;
+  });
+}
+
+/**
+ * The first run: the GM chooses their password, typed twice. With no keyboard to ask at (started
+ * by something else), it says how to set one instead.
+ */
+export async function askForPassword(dataDir) {
+  if (!process.stdin.isTTY) {
+    throw new Error(
+      `No GM password has been chosen yet, and there's no keyboard here to ask at.\n` +
+        `Run it once in a terminal to choose one, or put it in ${file(dataDir)} as "gmPassword" (at least ${MIN_PASSWORD} characters).`,
+    );
+  }
+  console.log("\nWelcome to Tabletop. First, choose the GM's password: you'll sign in with it to make rooms.\n");
+  for (;;) {
+    const first = await typed("GM password: ");
+    const problem = passwordProblem(first);
+    if (problem) {
+      console.log(problem);
+      continue;
+    }
+    if ((await typed("Once more:   ")) !== first) {
+      console.log("Those two didn't match. Try again.");
+      continue;
+    }
+    return first;
+  }
+}

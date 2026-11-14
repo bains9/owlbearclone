@@ -7,4 +7,6 @@ interface Env {
   LOADING_LINES?: string | string[];
   /** Dungeon's bucket of maps, for backing them up and putting them back. */
   DUNGEON_MAPS?: R2Bucket;
+  /** "home-network": a table run at home lets its home network in over plain HTTP (plainHttp.ts). Never set on a deployed table. */
+  PLAIN_HTTP?: string;
 }

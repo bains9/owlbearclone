@@ -22,6 +22,7 @@ import { moveRoute } from "./moveRoutes";
 import { vaultRoute } from "./vaultRoutes";
 import { dungeonHop } from "./dungeon";
 import { finishGoogleSignIn, googleConfigured, startGoogleSignIn } from "./google";
+import { isThisComputer, plainHttpOk } from "./plainHttp";
 import { fileKey } from "./room";
 import { staticFile } from "./staticFiles";
 import { tableSettings } from "./table";
@@ -67,9 +68,9 @@ async function displayKeyValid(env: Env, roomId: string, key: string): Promise<b
   return key.length > 0 && key.length < 100 && verifyWith(env, `display-link|${roomId}`, roomId, key);
 }
 
-/** Local development (vite dev, player.localhost tabs) runs over plain HTTP. */
+/** This computer itself: local development (vite dev, player.localhost tabs), or a table run at home. */
 function isLocal(url: URL): boolean {
-  return url.hostname === "localhost" || url.hostname.endsWith(".localhost") || url.hostname === "127.0.0.1";
+  return isThisComputer(url.hostname);
 }
 
 function sameOrigin(request: Request, url: URL): boolean {
@@ -120,7 +121,8 @@ export default {
 
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
-    if (url.protocol === "http:" && !isLocal(url)) {
+    // Plain HTTP only on this computer, or on a home network that a table run at home has let in (plainHttp.ts).
+    if (url.protocol === "http:" && !plainHttpOk(url, env.PLAIN_HTTP)) {
       url.protocol = "https:";
       return Response.redirect(url.toString(), 308);
     }
@@ -166,8 +168,8 @@ async function followEverywhere(env: Env, sheetId: string): Promise<void> {
 async function route(request: Request, env: Env, url: URL): Promise<Response> {
   const { pathname } = url;
   const method = request.method;
-  // The cookie is Secure everywhere except local development over plain HTTP.
-  const secure = !isLocal(url) || url.protocol === "https:";
+  // The cookie is Secure everywhere except where plain HTTP is allowed at all (plainHttp.ts).
+  const secure = !plainHttpOk(url, env.PLAIN_HTTP) || url.protocol === "https:";
 
   // SameSite=Lax already keeps the GM cookie off cross-site requests; refusing
   // foreign origins on anything that changes state is the second lock.

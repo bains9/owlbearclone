@@ -1,0 +1,272 @@
+// A table run on the GM's own computer (local-server/): what the launcher works out before it
+// starts anything, its settings file, and where the app allows plain HTTP (worker/plainHttp.ts),
+// which a home network needs. The server itself is checked by running it: scripts/smoke.mjs
+// against `npm run local`.
+import { afterAll, describe, expect, it } from "vitest";
+import { HOME_NETWORK, isHomeNetwork, isThisComputer, plainHttpOk } from "../src/worker/plainHttp";
+
+interface Runtime {
+  host: string;
+  port: number;
+  resourcePersistencePath: string;
+  cf: boolean;
+  telemetry: { enabled: boolean };
+  unsafeTriggerHandlers: boolean;
+  workers: WorkerOptions[];
+}
+interface WorkerOptions {
+  name: string;
+  rootPath: string;
+  modules: { type: string; path: string }[];
+  compatibilityDate: string;
+  compatibilityFlags: string[];
+  durableObjects: Record<string, { className: string; useSQLite: boolean }>;
+  r2Buckets: Record<string, { id: string }>;
+  bindings: Record<string, unknown>;
+  assets?: { directory: string; binding: string; routerConfig: Record<string, boolean>; assetConfig: Record<string, unknown> };
+}
+interface Settings {
+  port: number;
+  share: string;
+  gmPassword: string;
+  loadingLines: string[];
+}
+interface Options {
+  workerOptions(appDir: string): { options: WorkerOptions; crons: string[] };
+  serverOptions(o: { appDir: string; dataDir: string; settings: Settings }): { runtime: Runtime; crons: string[]; home: boolean };
+  untilCron(cron: string, now?: number): number | null;
+  homeAddresses(interfaces: Record<string, { address: string; family: string | number; internal: boolean }[] | undefined>, port: number | string): string[];
+}
+interface SettingsModule {
+  SHARES: string[];
+  DEFAULTS: Settings;
+  MIN_PASSWORD: number;
+  dataFolder(env?: Record<string, string | undefined>, platform?: string, home?: string): string;
+  cleanSettings(raw: unknown): Settings;
+  readSettings(dataDir: string): Settings;
+  writeSettings(dataDir: string, settings: Settings): void;
+  passwordProblem(password: string): string | null;
+}
+
+// The local server is plain .mjs: imported by a path tsc doesn't follow.
+const options = (await import(/* @vite-ignore */ "../local-server/" + "options.mjs")) as Options;
+const settingsOf = (await import(/* @vite-ignore */ "../local-server/" + "settings.mjs")) as SettingsModule;
+
+const fs = (await import(/* @vite-ignore */ "node:" + "fs")) as {
+  mkdtempSync(prefix: string): string;
+  mkdirSync(path: string, o: { recursive: boolean }): void;
+  writeFileSync(path: string, data: string): void;
+  readFileSync(path: string | URL, encoding: "utf8"): string;
+  rmSync(path: string, o: { recursive: boolean; force: boolean }): void;
+};
+const os = (await import(/* @vite-ignore */ "node:" + "os")) as { tmpdir(): string };
+const path = (await import(/* @vite-ignore */ "node:" + "path")) as { join(...parts: string[]): string; resolve(...parts: string[]): string };
+
+const made: string[] = [];
+afterAll(() => {
+  for (const dir of made) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+/** A folder shaped like a built app (dist/), with this as its tabletop/wrangler.json. */
+function builtApp(config: Record<string, unknown>): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tabletop-app-"));
+  made.push(dir);
+  fs.mkdirSync(path.join(dir, "tabletop"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "tabletop", "wrangler.json"), JSON.stringify(config));
+  return dir;
+}
+
+/** The app as `npm run build` describes it today (with nothing of one table's own in it). */
+const BUILT = {
+  name: "tabletop",
+  main: "index.js",
+  compatibility_date: "2026-09-01",
+  compatibility_flags: [],
+  triggers: { crons: ["30 7 * * *"] },
+  assets: { binding: "ASSETS", not_found_handling: "single-page-application", run_worker_first: true, directory: "../client" },
+  vars: {},
+  durable_objects: { bindings: [{ name: "ROOMS", class_name: "Room" }, { name: "DIRECTORY", class_name: "Directory" }, { name: "VOICE", class_name: "VoiceHub" }, { name: "BACKUP_JOB", class_name: "BackupJob" }] },
+  migrations: [{ tag: "v1", new_sqlite_classes: ["Room", "Directory"] }, { tag: "v2", new_sqlite_classes: ["VoiceHub"] }, { tag: "v3", new_sqlite_classes: ["BackupJob"] }],
+  r2_buckets: [{ binding: "FILES", bucket_name: "tabletop-files" }],
+  kv_namespaces: [],
+  d1_databases: [],
+  queues: { producers: [], consumers: [] },
+  services: [],
+};
+
+describe("where plain HTTP is allowed", () => {
+  it("always on this computer itself", () => {
+    for (const h of ["localhost", "LOCALHOST", "player.localhost", "127.0.0.1"]) expect(isThisComputer(h), h).toBe(true);
+    for (const h of ["127.0.0.2", "localhost.example.com", "mylocalhost", "192.168.1.20", "[::1]", ""]) expect(isThisComputer(h), h).toBe(false);
+  });
+
+  it("knows the addresses that only exist inside a home network", () => {
+    const inside = ["192.168.1.20", "192.168.255.255", "10.0.0.5", "172.16.0.1", "172.31.255.254", "169.254.10.10", "100.64.0.1", "100.127.255.255", "gamebox", "GameBox", "gamebox.local", "table.lan", "pc.home", "nas.internal", "table.home.arpa", "[fd12:3456:789a::1]", "[fe80::1]", "fc00::1"];
+    for (const h of inside) expect(isHomeNetwork(h), h).toBe(true);
+    const outside = ["8.8.8.8", "172.15.0.1", "172.32.0.1", "192.169.1.1", "11.0.0.1", "100.63.255.255", "100.128.0.1", "999.168.1.1", "192.168.1", "1.2.3", "table.example.com", "example.com", "local.example.com", "evil.local.example.com", "[2001:db8::1]", "[::1]", "", "a b", "-x", "x-", "http://192.168.1.20"];
+    for (const h of outside) expect(isHomeNetwork(h), h).toBe(false);
+  });
+
+  it("lets a home network in only when the table run at home says so", () => {
+    const at = (host: string) => new URL(`http://${host}:5230/r/abcdefABCDEF`);
+    // A deployed table, and a local server on its default: this computer only.
+    for (const setting of [undefined, "", "yes", "true", 1, true, "home", "HOME-NETWORK"]) {
+      expect(plainHttpOk(at("localhost"), setting), String(setting)).toBe(true);
+      expect(plainHttpOk(at("192.168.1.20"), setting), String(setting)).toBe(false);
+      expect(plainHttpOk(at("gamebox.local"), setting), String(setting)).toBe(false);
+    }
+    // Shared with the home network.
+    expect(plainHttpOk(at("192.168.1.20"), HOME_NETWORK)).toBe(true);
+    expect(plainHttpOk(at("gamebox.local"), HOME_NETWORK)).toBe(true);
+    expect(plainHttpOk(at("[fd00::20]"), HOME_NETWORK)).toBe(true);
+    // Never an address out on the internet, whatever the setting.
+    expect(plainHttpOk(at("table.example.com"), HOME_NETWORK)).toBe(false);
+    expect(plainHttpOk(at("8.8.8.8"), HOME_NETWORK)).toBe(false);
+  });
+
+  it("is what the Worker goes by, for the redirect and for the GM's cookie", () => {
+    const worker = fs.readFileSync(new URL("../src/worker/index.ts", import.meta.url), "utf8");
+    expect(worker).toContain('if (url.protocol === "http:" && !plainHttpOk(url, env.PLAIN_HTTP)) {');
+    expect(worker).toContain('const secure = !plainHttpOk(url, env.PLAIN_HTTP) || url.protocol === "https:";');
+    // The stand-in for Google in local tests stays for this computer alone.
+    expect(worker).toContain("const tokenUrl = isLocal(url) && env.GOOGLE_TOKEN_URL ? env.GOOGLE_TOKEN_URL : undefined;");
+    // And nothing a deploy is made from sets it.
+    for (const file of ["../wrangler.jsonc", "../local.example.jsonc"]) expect(fs.readFileSync(new URL(file, import.meta.url), "utf8"), file).not.toContain("PLAIN_HTTP");
+  });
+});
+
+describe("the local server's options", () => {
+  it("come from the built app's own description, with nothing written down twice", () => {
+    const app = builtApp(BUILT);
+    const { options: o, crons } = options.workerOptions(app);
+    expect(crons).toEqual(["30 7 * * *"]);
+    expect(o.name).toBe("tabletop");
+    expect(o.compatibilityDate).toBe("2026-09-01");
+    expect(o.modules).toEqual([{ type: "ESModule", path: path.join(app, "tabletop", "index.js") }]);
+    expect(o.rootPath).toBe(path.join(app, "tabletop"));
+    expect(o.durableObjects).toEqual({
+      ROOMS: { className: "Room", useSQLite: true },
+      DIRECTORY: { className: "Directory", useSQLite: true },
+      VOICE: { className: "VoiceHub", useSQLite: true },
+      BACKUP_JOB: { className: "BackupJob", useSQLite: true },
+    });
+    expect(o.r2Buckets).toEqual({ FILES: { id: "tabletop-files" } });
+    expect(o.assets).toEqual({
+      directory: path.resolve(app, "client"),
+      binding: "ASSETS",
+      routerConfig: { has_user_worker: true, invoke_user_worker_ahead_of_assets: true },
+      assetConfig: { not_found_handling: "single-page-application", compatibility_date: "2026-09-01", compatibility_flags: [] },
+    });
+    expect(o.bindings).toEqual({});
+  });
+
+  it("follow the description when it changes: a new object, a table's own settings, an older kind of storage", () => {
+    const app = builtApp({
+      ...BUILT,
+      vars: { DUNGEON_URL: "https://dungeon.example.test" },
+      durable_objects: { bindings: [...BUILT.durable_objects.bindings, { name: "LOBBY", class_name: "Lobby" }] },
+      migrations: [...BUILT.migrations, { tag: "v4", new_classes: ["Lobby"] }],
+      r2_buckets: [...BUILT.r2_buckets, { binding: "DUNGEON_MAPS", bucket_name: "dungeon-maps" }],
+    });
+    const { options: o } = options.workerOptions(app);
+    expect(o.durableObjects.LOBBY).toEqual({ className: "Lobby", useSQLite: false });
+    expect(o.r2Buckets.DUNGEON_MAPS).toEqual({ id: "dungeon-maps" });
+    expect(o.bindings).toEqual({ DUNGEON_URL: "https://dungeon.example.test" });
+  });
+
+  it("say so when there's no built app, or it needs something the local server doesn't provide", () => {
+    const empty = fs.mkdtempSync(path.join(os.tmpdir(), "tabletop-app-"));
+    made.push(empty);
+    expect(() => options.workerOptions(empty)).toThrow(/no built app.*npm run build/);
+    expect(() => options.workerOptions(builtApp({ ...BUILT, kv_namespaces: [{ binding: "KV", id: "x" }] }))).toThrow(/needs kv_namespaces/);
+    expect(() => options.workerOptions(builtApp({ ...BUILT, queues: { producers: [{ binding: "Q", queue: "q" }], consumers: [] } }))).toThrow(/needs queues/);
+  });
+
+  it("start it for this computer alone unless the GM shares it with the home network", () => {
+    const app = builtApp(BUILT);
+    const settings: Settings = { port: 5230, share: "this-computer", gmPassword: "a long password", loadingLines: [] };
+    const alone = options.serverOptions({ appDir: app, dataDir: "/data", settings });
+    expect(alone.home).toBe(false);
+    expect(alone.runtime.host).toBe("127.0.0.1");
+    expect(alone.runtime.port).toBe(5230);
+    expect(alone.runtime.workers[0].bindings).toEqual({ GM_PASSWORD: "a long password" });
+    expect(alone.runtime.resourcePersistencePath).toBe(path.join("/data", "data"));
+    // Nothing is asked of Cloudflare, or told to it.
+    expect(alone.runtime.cf).toBe(false);
+    expect(alone.runtime.telemetry).toEqual({ enabled: false });
+    expect(alone.crons).toEqual(["30 7 * * *"]);
+
+    const shared = options.serverOptions({ appDir: app, dataDir: "/data", settings: { ...settings, share: "home-network", loadingLines: ["One.", "Two."] } });
+    expect(shared.home).toBe(true);
+    expect(shared.runtime.host).toBe("0.0.0.0");
+    expect(shared.runtime.workers[0].bindings).toEqual({ GM_PASSWORD: "a long password", LOADING_LINES: ["One.", "Two."], PLAIN_HTTP: HOME_NETWORK });
+  });
+
+  it("know when the nightly job is next due", () => {
+    const at = (iso: string) => Date.parse(iso);
+    const HOUR = 3_600_000;
+    expect(options.untilCron("30 7 * * *", at("2026-11-14T07:00:00Z"))).toBe(HOUR / 2);
+    expect(options.untilCron("30 7 * * *", at("2026-11-14T07:30:00Z"))).toBe(24 * HOUR);
+    expect(options.untilCron("30 7 * * *", at("2026-11-14T08:30:00Z"))).toBe(23 * HOUR);
+    expect(options.untilCron("0 0 * * *", at("2026-12-31T23:59:00Z"))).toBe(60_000);
+    // Any other kind of timetable is left alone rather than guessed at.
+    for (const odd of ["*/5 * * * *", "30 7 * * 1", "30 7 1 * *", "61 7 * * *", "30 24 * * *", "", "nightly"]) expect(options.untilCron(odd), odd).toBeNull();
+  });
+
+  it("list the addresses the home network would use for this computer", () => {
+    const interfaces = {
+      "Wi-Fi": [
+        { address: "192.168.1.20", family: "IPv4", internal: false },
+        { address: "fe80::1", family: "IPv6", internal: false },
+      ],
+      Ethernet: [{ address: "10.0.0.7", family: 4, internal: false }],
+      Loopback: [{ address: "127.0.0.1", family: "IPv4", internal: true }],
+      Mobile: [{ address: "25.1.2.3", family: "IPv4", internal: false }],
+      Gone: undefined,
+    };
+    expect(options.homeAddresses(interfaces, 5230)).toEqual(["http://10.0.0.7:5230", "http://192.168.1.20:5230"]);
+    expect(options.homeAddresses({}, 5230)).toEqual([]);
+  });
+});
+
+describe("the local server's settings", () => {
+  it("live in a folder of the user's own, as each system would have it", () => {
+    expect(settingsOf.dataFolder({ LOCALAPPDATA: "C:\\Users\\gm\\AppData\\Local" }, "win32", "C:\\Users\\gm")).toBe(path.join("C:\\Users\\gm\\AppData\\Local", "Tabletop"));
+    expect(settingsOf.dataFolder({}, "win32", "C:\\Users\\gm")).toBe(path.join("C:\\Users\\gm", "AppData", "Local", "Tabletop"));
+    expect(settingsOf.dataFolder({}, "linux", "/home/gm")).toBe(path.join("/home/gm", ".local", "share", "tabletop"));
+    expect(settingsOf.dataFolder({ XDG_DATA_HOME: "/data" }, "linux", "/home/gm")).toBe(path.join("/data", "tabletop"));
+    expect(settingsOf.dataFolder({}, "darwin", "/Users/gm")).toBe(path.join("/Users/gm", "Library", "Application Support", "Tabletop"));
+    expect(settingsOf.dataFolder({ TABLETOP_DATA: "/elsewhere" }, "linux", "/home/gm")).toBe("/elsewhere");
+  });
+
+  it("start with the defaults, and put anything odd back to them", () => {
+    expect(settingsOf.cleanSettings({})).toEqual({ port: 5230, share: "this-computer", gmPassword: "", loadingLines: [] });
+    expect(settingsOf.cleanSettings(null)).toEqual(settingsOf.DEFAULTS);
+    expect(settingsOf.cleanSettings({ port: "80", share: "everyone", gmPassword: 7, loadingLines: "x" })).toEqual(settingsOf.DEFAULTS);
+    expect(settingsOf.cleanSettings({ port: 70000 }).port).toBe(5230);
+    expect(settingsOf.cleanSettings({ port: 8080, share: "home-network", gmPassword: "a long password", loadingLines: ["One.", "", 7, "  ", "Two."], extra: 1 })).toEqual({
+      port: 8080,
+      share: "home-network",
+      gmPassword: "a long password",
+      loadingLines: ["One.", "Two."],
+    });
+  });
+
+  it("are kept in settings.json, and say so when it can't be read", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tabletop-data-"));
+    made.push(dir);
+    expect(settingsOf.readSettings(dir)).toEqual(settingsOf.DEFAULTS);
+    settingsOf.writeSettings(dir, { port: 8080, share: "home-network", gmPassword: "a long password", loadingLines: ["One."] });
+    expect(settingsOf.readSettings(dir)).toEqual({ port: 8080, share: "home-network", gmPassword: "a long password", loadingLines: ["One."] });
+    expect(JSON.parse(fs.readFileSync(path.join(dir, "settings.json"), "utf8"))).toEqual({ port: 8080, share: "home-network", gmPassword: "a long password", loadingLines: ["One."] });
+    fs.writeFileSync(path.join(dir, "settings.json"), "{ not json");
+    expect(() => settingsOf.readSettings(dir)).toThrow(/settings\.json isn't valid JSON/);
+  });
+
+  it("want a GM password worth having", () => {
+    expect(settingsOf.MIN_PASSWORD).toBe(8);
+    expect(settingsOf.passwordProblem("short")).toMatch(/At least 8/);
+    expect(settingsOf.passwordProblem(" padded pass ")).toMatch(/No spaces at the start or the end/);
+    expect(settingsOf.passwordProblem("a long password")).toBeNull();
+  });
+});
