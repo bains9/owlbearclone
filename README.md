@@ -254,6 +254,40 @@ worktree also looks in the main checkout, so one file serves them all):
 publish the app as `wrangler.jsonc` alone describes it, dropping the table's own address and settings.
 Nothing in the code names a host: the Worker works out the table's address from each request.
 
+## On your own computer
+
+The same app runs on one computer with no Cloudflare account, on Cloudflare's open-source Workers
+runtime (miniflare and workerd), with its rooms and files in a folder there:
+
+```bash
+npm run local        # builds, then starts it at http://localhost:5230
+```
+
+The first run asks for a GM password. Its settings are in `settings.json` in the data folder
+(`%LOCALAPPDATA%\Tabletop` on Windows, `~/.local/share/tabletop` on Linux: `local-server/settings.mjs`).
+`local-server/run.mjs` reads what the app needs from the built app's own description
+(`dist/tabletop/wrangler.json`), so nothing about the app is written down twice.
+
+Only that computer can open it, unless the GM shares it with the home network (`--share home-network`,
+or `"share": "home-network"` in `settings.json`). Other devices then use the computer's address over
+plain HTTP, which a deployed table never allows (`src/worker/plainHttp.ts`). It's only as private as
+that network, and voice chat works only on the computer running it, because browsers keep
+microphones for HTTPS pages. For players somewhere else it needs an HTTPS address in front of it: a
+tunnel, or a certificate of your own.
+
+miniflare is made for development rather than heavy use. That's fine for a game group at home, but
+keep backups: copy the data folder with the server stopped, or set up the Google Drive backups.
+
+**An installer for Windows.** `npm run installer:windows` makes `installers/Tabletop-Setup-<date>.exe`
+(about 70 MB): the app, the local server, the runtime and Node in one file. It installs for one
+person, in their own folder, with no administrator, and adds Start menu and desktop shortcuts and an
+entry among the installed apps; `Uninstall.exe` there removes it and leaves the data folder. It's
+built on Windows with nothing downloaded: the folder is zipped and carried inside a small program
+(`local-server/windows/Setup.cs`) compiled with the C# compiler Windows comes with. What goes in is
+the app built with `LOCAL_SETTINGS=none`, checked for anything of one table's own or of the
+builder's computer before it's packed, and run once by itself (`local-server/package.mjs`). It isn't
+signed, so Windows warns before running it.
+
 ## Google sign-in
 
 1. In Google Cloud Console, create a project, set up the OAuth consent screen (Google Auth Platform:

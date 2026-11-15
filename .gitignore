@@ -6,3 +6,6 @@ dist/
 
 # This table's own settings (local.example.jsonc shows what goes in it): never committed.
 local.jsonc
+
+# What local-server/package.mjs builds for people to install.
+installers/

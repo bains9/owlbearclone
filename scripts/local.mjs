@@ -8,7 +8,9 @@
 //   "env"            settings for this computer's tests and scripts (folders of private maps)
 //
 // Looked for in this checkout first and then, in a git worktree, in the main checkout, so one
-// file serves every worktree. LOCAL_SETTINGS names another file altogether.
+// file serves every worktree. LOCAL_SETTINGS names another file altogether, and
+// LOCAL_SETTINGS=none means none at all: the app as the code alone describes it, which is what
+// goes into anything handed to other people (local-server/package.mjs).
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -80,6 +82,7 @@ function mainCheckout(root) {
 
 /** Where the private settings are, or null when this checkout has none. */
 export function findLocal(root = ROOT, env = process.env) {
+  if (env.LOCAL_SETTINGS === "none") return null;
   if (env.LOCAL_SETTINGS) return existsSync(env.LOCAL_SETTINGS) ? resolve(env.LOCAL_SETTINGS) : null;
   const here = join(root, LOCAL_FILE);
   if (existsSync(here)) return here;

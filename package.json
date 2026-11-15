@@ -13,7 +13,8 @@
     "deploy": "node scripts/deploy.mjs",
     "smoke:layout": "node scripts/layout-smoke.mjs",
     "check:private": "node scripts/private-words.mjs",
-    "local": "npm run build && node local-server/run.mjs"
+    "local": "npm run build && node local-server/run.mjs",
+    "installer:windows": "node local-server/package.mjs windows"
   },
   "dependencies": {
     "@3d-dice/dice-box-threejs": "^0.0.12",

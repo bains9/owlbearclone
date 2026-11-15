@@ -9,6 +9,20 @@ import { join, resolve } from "node:path";
 /** What Cloudflare would provide that the local server doesn't stand in for. */
 const NOT_PROVIDED = ["kv_namespaces", "d1_databases", "queues", "services", "hyperdrive", "vectorize", "analytics_engine_datasets", "workflows"];
 
+/** What the local server reads of the built app's description, and what it checks it can do without. */
+const READ = ["name", "main", "compatibility_date", "compatibility_flags", "durable_objects", "migrations", "r2_buckets", "assets", "vars", "triggers", ...NOT_PROVIDED];
+
+/**
+ * The built app's description with only what the local server reads. The build tool also notes,
+ * for itself, where on the builder's computer the files were: that has no business in
+ * something other people install (local-server/package.mjs writes this in its place).
+ */
+export function portableConfig(cfg) {
+  const out = {};
+  for (const key of READ) if (cfg[key] !== undefined) out[key] = cfg[key];
+  return out;
+}
+
 function inUse(value) {
   if (Array.isArray(value)) return value.length > 0;
   return !!value && typeof value === "object" && Object.values(value).some((v) => Array.isArray(v) && v.length > 0);

@@ -19,13 +19,18 @@ import { createInterface } from "node:readline";
 export const SHARES = ["this-computer", "home-network"];
 export const DEFAULTS = { port: 5230, share: "this-computer", gmPassword: "", loadingLines: [] };
 export const MIN_PASSWORD = 8;
+/**
+ * The data folder's name. It stays this whatever the program comes to be called (product.mjs):
+ * a new name mustn't lose anyone their rooms. The Windows installer tells people this folder.
+ */
+export const DATA_FOLDER = "Tabletop";
 
 /** Where a user's Tabletop keeps its things, as each system would have it. TABLETOP_DATA names another folder. */
 export function dataFolder(env = process.env, platform = process.platform, home = homedir()) {
   if (env.TABLETOP_DATA) return env.TABLETOP_DATA;
-  if (platform === "win32") return join(env.LOCALAPPDATA || join(home, "AppData", "Local"), "Tabletop");
-  if (platform === "darwin") return join(home, "Library", "Application Support", "Tabletop");
-  return join(env.XDG_DATA_HOME || join(home, ".local", "share"), "tabletop");
+  if (platform === "win32") return join(env.LOCALAPPDATA || join(home, "AppData", "Local"), DATA_FOLDER);
+  if (platform === "darwin") return join(home, "Library", "Application Support", DATA_FOLDER);
+  return join(env.XDG_DATA_HOME || join(home, ".local", "share"), DATA_FOLDER.toLowerCase());
 }
 
 const file = (dataDir) => join(dataDir, "settings.json");
