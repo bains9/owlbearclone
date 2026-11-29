@@ -9,7 +9,7 @@ import { randomId } from "../shared/ids";
 import { GM_OWNER, LIMITS, cleanText, isId } from "../shared/sanitize";
 import type { Asset, Role } from "../shared/types";
 import { clearCookie, isGm, passwordMatches, sessionCookie, signWith, verifyWith } from "./auth";
-import { FIGURE_ICON, MAX_PICTURE_BYTES, SCRIPT_URL, castOnSheet, forgetParty, healOnSheet, isWeaponName, keepHp, pictureKey, playsCharacter, prayedChange, readParty, restOnSheet, spendOnSheet } from "./characters";
+import { FIGURE_ICON, MAX_PICTURE_BYTES, castOnSheet, forgetParty, healOnSheet, isWeaponName, keepHp, longRestBackOnSheet, longRestOnSheet, pictureKey, playsCharacter, prayedChange, readParty, restOnSheet, sheetsAddressOk, spendOnSheet } from "./characters";
 import { MAX_HEAL, MAX_SPEND, characterLabel, magicRestDice, restGain } from "../shared/characters";
 import { GM_DICE, PLAIN_DICE, isCharacterDice, isDiceSet, isGmDice } from "../shared/diceSets";
 import { rollDice, secureRng } from "../shared/dice";
@@ -247,7 +247,7 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
     if (method === "PUT") {
       const body = await readJson(request);
       const source = typeof body?.source === "string" ? body.source.trim() : "";
-      if (source && !SCRIPT_URL.test(source)) return fail(400, "That isn't an Apps Script web app's address: it starts https://script.google.com/macros/s/ and ends /exec.");
+      if (source && !sheetsAddressOk(source, url)) return fail(400, "That isn't an Apps Script web app's address: it starts https://script.google.com/macros/s/ and ends /exec.");
       await forgetParty({ directory }, caches.default);
       await directory.setCharactersSource(source || null);
       // Read at once, so the GM sees whether it works.
@@ -417,6 +417,32 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
     if ("error" in done) return fail(502, done.error);
     await forgetParty({ directory }, caches.default);
     return json({ ok: true, sp: done.sp });
+  }
+  // A long rest's HP (GM only, at one of the GM's tables): what their sheet's own "Long rest (8
+  // hours)" says, added to their Current HP through the GM's script (version 11 on), which gives it
+  // only at full body points, as the sheet is when it writes, and stops at Maximum HP. With
+  // {undo: n}, the GM's Undo: the n HP a long rest gave taken off again (fatigue only).
+  const longRestMatch = pathname.match(/^\/api\/characters\/([A-Za-z0-9_-]{20,80})\/long-rest$/);
+  if (longRestMatch) {
+    if (method !== "POST") return fail(405, "Method not allowed.");
+    const sheetId = longRestMatch[1];
+    const directory = env.DIRECTORY.getByName("main");
+    const roomId = url.searchParams.get("room") ?? "";
+    const known = new RegExp(`^${ROOM_ID}$`).test(roomId) && (await directory.listRooms()).some((r) => r.id === roomId);
+    if (!known) return fail(404, "Not found.");
+    if (!(await isGm(request, env))) return fail(403, "Only the GM can give a long rest.");
+    const source = await directory.charactersSource();
+    if (!source) return fail(409, "The character sheets aren't set up.");
+    const body = await readJson(request);
+    const key = await directory.charactersKey();
+    const undo = body && "undo" in body ? body.undo : undefined;
+    if (undo !== undefined && (typeof undo !== "number" || !Number.isInteger(undo) || undo < 1 || undo > MAX_HEAL)) return fail(400, "That isn't a number of hit points.");
+    const done = undo !== undefined ? await longRestBackOnSheet(source, key, sheetId, undo) : await longRestOnSheet(source, key, sheetId);
+    if ("error" in done) return fail(502, done.error);
+    // Every page's next reading reads the sheets again, as for spell points (a rest's spell points
+    // may be on their way to the same sheet, so this reading isn't kept as fresh).
+    await forgetParty({ directory }, caches.default);
+    return json({ ok: true, hp: done.hp, was: done.was, ...("held" in done && done.held ? { held: true } : {}) });
   }
   // A combat rest from a character's card (their player or the GM, at one of the GM's tables): the
   // combat rest dice their sheet works out for their class are rolled here (or, with kind

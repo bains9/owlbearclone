@@ -6,24 +6,25 @@
 // by their player or the GM: their rolls come in them.
 
 import { useEffect, useRef, useState } from "preact/hooks";
-import { ImagePlus, PersonStanding, Sunrise, Undo2, UserRound, UserRoundCheck } from "lucide-preact";
-import { SCRIPT_VERSION, characterLabel, type Character, type CharacterPlayer, type RestKind } from "../../shared/characters";
+import { BedDouble, ImagePlus, PersonStanding, Sunrise, Undo2, UserRound, UserRoundCheck } from "lucide-preact";
+import { SCRIPT_VERSION, characterLabel, longRestGain, type Character, type CharacterPlayer, type RestKind } from "../../shared/characters";
 import { CHARACTER_DICE, PLAIN_DICE, diceClass, diceSet, type DiceSetId } from "../../shared/diceSets";
 import { classFigureOf, figureOf } from "../npcs/pcTokens";
 import { PC_FIGURE_CHOICES } from "../npcs/table";
 import {
-  NEW_DAY_UNDO_MS,
+  REST_UNDO_MS,
   characterPictureUrl,
   clearCharacterPicture,
   drawCharacter,
   mayChooseDice,
   newPartyDay,
+  partyRest,
   placeCharacter,
   setCharacterDice,
   setCharacterFigure,
   setCharacterPicture,
   setCharacterPlayer,
-  undoNewDay,
+  undoRest,
 } from "../party";
 import { cx, useRoom, useRoomState } from "./common";
 
@@ -217,33 +218,71 @@ function PartyRow(props: { c: Character; gm: boolean }) {
   );
 }
 
-const restName = (kind: RestKind | "none") => (kind === "successive" ? "successive long rest" : "long rest");
+const restName = (kind: RestKind) => (kind === "successive" ? "successive long rest" : "long rest");
+const NO_CHARACTERS: Character[] = [];
 
 /**
- * GM: a new day for the whole party: nothing prayed for and ki full on every card, and, ticked,
- * everyone's spell points back to full on their sheets. It asks first, since it changes every
- * sheet, and can be taken back for half an hour after.
+ * One character in the GM's "rest first?" list: what the long rest gives them back on their sheet,
+ * with a tick on their HP to leave it out (someone who lost body points and has since got fatigue
+ * back shows HP above their body points, so the sheet can't tell).
+ */
+function RestRow(props: { c: Character; kind: RestKind; noHp: boolean; toggle: (on: boolean) => void }) {
+  const { c, kind } = props;
+  const g = longRestGain(c, kind);
+  return (
+    <li>
+      <span class="party-rest-name">{characterLabel(c)}</span>
+      {g.hp ? (
+        <label title="Untick it for someone who has lost body points and since got fatigue back: their sheet can't show it, and a long rest gives them no HP">
+          <input type="checkbox" checked={!props.noHp} onChange={(e) => props.toggle(e.currentTarget.checked)} />
+          +{g.hp} HP ({c.hp} → {(c.hp ?? 0) + g.hp})
+        </label>
+      ) : (
+        <span class="muted">{g.held ? "no HP back: lost body points" : g.hp === 0 ? "HP full" : "HP: their sheets' script needs updating"}</span>
+      )}
+      {g.sp ? <span>+{g.sp} SP</span> : null}
+    </li>
+  );
+}
+
+/**
+ * GM: rests for the whole party, under the date and under the party. **New day for the party**:
+ * nothing prayed for and ki full on every card, with the long rest picked. **Long rest for the
+ * party**: the long rest alone (8 hours: a second or third in a day), prayers kept, ki full. A
+ * long rest puts spell points back by its kind, and HP by each sheet's own "Long rest (8 hours)",
+ * only at full body points. Either asks first, listing what each character gets back, since it
+ * changes every sheet, and can be taken back for half an hour after.
  */
 export function NewPartyDay() {
   const room = useRoom();
-  const count = useRoomState((s) => s.party?.characters.length ?? 0);
-  const undo = useRoomState((s) => s.newDayUndo);
+  const characters = useRoomState((s) => s.party?.characters ?? NO_CHARACTERS);
+  const undos = useRoomState((s) => s.restUndo);
+  const undo = undos.at(-1) ?? null;
   const [rest, setRest] = useState<RestKind | "none">("long");
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<"day" | "rest" | null>(null);
+  const [noHp, setNoHp] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  // Undo goes when its half hour is up.
+  // An Undo goes when its half hour is up.
   useEffect(() => {
-    if (!undo) return;
-    const t = setTimeout(() => room.store.set({ newDayUndo: null }), Math.max(0, undo.at + NEW_DAY_UNDO_MS - Date.now()));
+    if (!undos.length) return;
+    const first = Math.min(...undos.map((u) => u.at));
+    const t = setTimeout(() => room.store.set((s) => ({ restUndo: s.restUndo.filter((u) => Date.now() - u.at < REST_UNDO_MS) })), Math.max(0, first + REST_UNDO_MS - Date.now()));
     return () => clearTimeout(t);
-  }, [undo, room]);
+  }, [undos, room]);
+  const kind = rest === "none" ? null : rest;
+  const ask = (what: "day" | "rest") => {
+    setNoHp([]);
+    setAsking(what);
+  };
   const go = async () => {
-    setAsking(false);
+    const what = asking;
+    setAsking(null);
     setBusy(true);
     try {
-      const { error } = await newPartyDay(room, rest === "none" ? null : rest);
+      const { error } = what === "day" ? await newPartyDay(room, kind, { noHp }) : await partyRest(room, { newDay: false, rest: kind, noHp });
       if (error) room.toast(error, "error");
-      else room.toast(rest !== "none" ? `A new day: prayers cleared, ki full, and a ${restName(rest)}'s spell points back on the sheets.` : "A new day: prayers cleared and ki full.");
+      else if (what === "rest" && kind) room.toast(`A ${restName(kind)}: HP and spell points back on the sheets, and ki full.`);
+      else room.toast(kind ? `A new day: prayers cleared, ki full, and a ${restName(kind)}'s HP and spell points back on the sheets.` : "A new day: prayers cleared and ki full.");
     } finally {
       setBusy(false);
     }
@@ -251,45 +290,67 @@ export function NewPartyDay() {
   const back = async () => {
     setBusy(true);
     try {
-      const error = await undoNewDay(room);
-      room.toast(error ?? "The new day is taken back: prayers, ki and spell points as they were.", error ? "error" : undefined);
+      const what = undo?.what === "rest" ? "long rest" : "new day";
+      const error = await undoRest(room);
+      room.toast(error ?? `The ${what} is taken back: prayers, ki, HP and spell points as they were.`, error ? "error" : undefined);
     } finally {
       setBusy(false);
     }
   };
+  const count = characters.length;
   const who = `${count} character${count === 1 ? "" : "s"}`;
   return (
     <div class="party-day">
       {asking ? (
-        <div class="party-day-ask" role="group" aria-label="Start a new day?">
+        <div class="party-day-ask" role="group" aria-label={asking === "day" ? "Start a new day?" : "Give the party a long rest?"}>
           <span class="small">
-            A new day for {who}: prayers cleared and ki full{rest !== "none" ? `, and a ${restName(rest)}'s spell points back on their sheets` : ""}.
+            {asking === "day"
+              ? `A new day for ${who}: prayers cleared and ki full${kind ? `, and a ${restName(kind)}` : ""}.`
+              : `A ${restName(kind ?? "long")} for ${who}: 8 hours, prayers kept, ki full.`}
+            {kind ? " Back on their sheets:" : ""}
           </span>
+          {kind && (
+            <ul class="party-rest-list">
+              {characters.map((c) => (
+                <RestRow key={c.id} c={c} kind={kind} noHp={noHp.includes(c.id)} toggle={(on) => setNoHp((ids) => (on ? ids.filter((id) => id !== c.id) : [...ids, c.id]))} />
+              ))}
+            </ul>
+          )}
           <span class="party-day-buttons">
             <button class="btn btn-sm btn-primary" onClick={() => void go()}>
-              Start the new day
+              {asking === "day" ? "Start the new day" : "Give the long rest"}
             </button>
-            <button class="btn btn-sm" onClick={() => setAsking(false)}>
+            <button class="btn btn-sm" onClick={() => setAsking(null)}>
               Cancel
             </button>
           </span>
         </div>
       ) : (
-        <button class="btn btn-sm" disabled={busy || !count} title="Every character: nothing prayed for, and ki full" onClick={() => setAsking(true)}>
-          <Sunrise size={14} /> New day for the party
-        </button>
+        <>
+          <button class="btn btn-sm" disabled={busy || !count} title="Every character: nothing prayed for, and ki full, with the rest picked" onClick={() => ask("day")}>
+            <Sunrise size={14} /> New day for the party
+          </button>
+          <button
+            class="btn btn-sm"
+            disabled={busy || !count || !kind}
+            title="8 hours of rest without a new day (prayers kept): HP and spell points back, and ki full. For a second or third long rest in a day."
+            onClick={() => ask("rest")}
+          >
+            <BedDouble size={14} /> Long rest for the party
+          </button>
+        </>
       )}
-      <label class="field inline small">
-        <span>Spell points</span>
+      <label class="field inline small" title="A long rest gives back HP by each sheet's Long rest (8 hours), only at full body points, and spell points: 3 × level + CON + spell stat, or 3 × (level + CON + spell stat) for a successive one (a second day of rest)">
+        <span>Rest</span>
         <select value={rest} onChange={(e) => setRest(e.currentTarget.value as RestKind | "none")}>
-          <option value="long">Long rest: 3 × level + CON + spell stat</option>
-          <option value="successive">Successive long rest: 3 × (level + CON + spell stat)</option>
-          <option value="none">Not touched</option>
+          <option value="long">Long rest</option>
+          <option value="successive">Successive long rest</option>
+          <option value="none">No rest</option>
         </select>
       </label>
       {undo && !asking && (
-        <button class="btn btn-sm" disabled={busy} title="Prayers, ki and spell points as they were before it" onClick={() => void back()}>
-          <Undo2 size={14} /> Undo the new day ({new Date(undo.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })})
+        <button class="btn btn-sm" disabled={busy} title="Prayers, ki, HP and spell points as they were before it" onClick={() => void back()}>
+          <Undo2 size={14} /> Undo the {undo.what === "rest" ? "long rest" : "new day"} ({new Date(undo.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })})
         </button>
       )}
     </div>

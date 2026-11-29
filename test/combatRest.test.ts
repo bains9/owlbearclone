@@ -65,8 +65,8 @@ describe("the dice the sheet works out for each class", () => {
     expect(c).toMatchObject({ combatRest: "1d3+1d2", bodyPoints: 4, magicRest: true });
     const old = cleanCharacter({ id: SHEET, name: "Gorran", hp: "30", maxHp: "37" })!;
     expect("combatRest" in old || "bodyPoints" in old || "magicRest" in old).toBe(false);
-    expect(SCRIPT_VERSION).toBe(10);
-    expect(code).toContain("const VERSION = 10;");
+    expect(SCRIPT_VERSION).toBeGreaterThanOrEqual(10);
+    expect(code).toContain(`const VERSION = ${SCRIPT_VERSION};`);
     expect(code).toContain("combatRest: at(5, 'Combat rest (after a fight)'),");
     expect(code).toContain("bodyPoints: at(0, 'Body points'),");
   });

@@ -11,8 +11,10 @@
 //
 // What it changes (doPost), only on a sheet in the folder and never a cell the sheet works out
 // with a formula: a character's Current spell points, when they cast a spell in Tabletop (never
-// below 0), or back up after a rest; a prayed spell's Cast; and their Current HP after a combat
-// rest taken in Tabletop (version 10 on), up only as far as fatigue goes. Tabletop sends a key with each change: the first time,
+// below 0), or back up after a rest; a prayed spell's Cast; their Current HP after a combat
+// rest taken in Tabletop (version 10 on), up only as far as fatigue goes; and their Current HP
+// after a long rest (version 11 on), by the sheet's own "Long rest (8 hours)", only at full body
+// points, and taken off again for Tabletop's Undo. Tabletop sends a key with each change: the first time,
 // the script keeps it (script property TABLE_KEY), and from then on takes changes with that key
 // only. To let a different Tabletop make changes, delete TABLE_KEY.
 //
@@ -27,7 +29,7 @@
 // A new character: make a copy of a sheet in that folder; Tabletop finds it within a minute or two.
 
 // This script's version: Tabletop tells the GM when a newer one is out (shared/characters.ts SCRIPT_VERSION).
-const VERSION = 10;
+const VERSION = 11;
 
 function doGet() {
   const folderId = PropertiesService.getScriptProperties().getProperty('FOLDER_ID');
@@ -108,6 +110,9 @@ function card(ss) {
     combatRest: at(5, 'Combat rest (after a fight)'),
     bodyPoints: at(0, 'Body points'),
     magicRest: magicRestOf(ss, [at(0, 'Class'), at(0, 'Second class (optional)')]),
+    // The HP a long rest gives back, as the sheet works it out from their class's hit die and CON
+    // ("Regain 9 HP (must be at full body points)"), version 11 on.
+    longRest: at(5, 'Long rest (8 hours)'),
   };
 }
 
@@ -178,6 +183,60 @@ function castOn(sheet, spell) {
  * "Regaining lost hit points"). Never down, never over a formula. Answers { hp, was }.
  */
 function healOn(sheet, gain) {
+  const h = hpOf(sheet);
+  if (h.error) return h;
+  const top = h.body !== null ? Math.min(h.now, h.body) + (h.most - h.body) : h.most;
+  const next = Math.max(h.now, Math.min(h.now + gain, top));
+  if (next !== h.now) h.cell.setValue(next);
+  return { hp: next, was: h.now };
+}
+
+/**
+ * A long rest taken in Tabletop (version 11 on): the HP the sheet's own "Long rest (8 hours)"
+ * works out ("Regain 9 HP (must be at full body points)") added to Current HP, up to Maximum HP,
+ * but only for someone at full body points: with Current HP below their body points, they've lost
+ * some, and a long rest gives them no HP (the handbook's "Regaining lost hit points"). Both read
+ * here, as the sheet is now. Never down, never over a formula. Answers { hp, was, gain }, with
+ * held: true when lost body points kept it from them.
+ */
+function longRestOn(sheet) {
+  const v = sheet.getRange('F1:G40').getDisplayValues();
+  let gain = NaN;
+  for (let i = 0; i < v.length; i++) {
+    if (String(v[i][0]).trim() !== 'Long rest (8 hours)') continue;
+    const m = /^\s*Regain\s+(\d{1,3})\s+HP\b/i.exec(String(v[i][1]));
+    if (m) gain = Number(m[1]);
+    break;
+  }
+  if (!(gain >= 1 && gain <= 100)) return { error: 'Their sheet doesn’t say what a long rest gives back (Long rest (8 hours)): pick their class there first.' };
+  const h = hpOf(sheet);
+  if (h.error) return h;
+  if (h.body !== null && h.now < h.body) return { hp: h.now, was: h.now, gain: gain, held: true };
+  const next = Math.max(h.now, Math.min(h.now + gain, h.most));
+  if (next !== h.now) h.cell.setValue(next);
+  return { hp: next, was: h.now, gain: gain };
+}
+
+/**
+ * Tabletop's Undo of a long rest (version 11 on): `n` (the HP it gave) off Current HP again, but
+ * fatigue only: never into their body points, so damage taken since still counts. Never over a
+ * formula. Answers { hp, was }.
+ */
+function longRestBackOn(sheet, n) {
+  const h = hpOf(sheet);
+  if (h.error) return h;
+  const floor = h.body !== null ? Math.min(h.now, h.body) : Math.min(h.now, 0);
+  const next = Math.min(h.now, Math.max(floor, h.now - n));
+  if (next !== h.now) h.cell.setValue(next);
+  return { hp: next, was: h.now };
+}
+
+/**
+ * A character's HP cells, as the Character tab has them by their labels: Current HP's cell and
+ * what it holds, Maximum HP, and their body points (null when the sheet doesn't say). Or why they
+ * can't be changed: no Current HP, no Maximum HP, a formula in Current HP, or it's empty.
+ */
+function hpOf(sheet) {
   const v = sheet.getRange('A1:B160').getDisplayValues();
   let row = 0, most = NaN, body = NaN;
   for (let i = 0; i < v.length; i++) {
@@ -192,10 +251,7 @@ function healOn(sheet, gain) {
   if (cell.getFormula()) return { error: 'Their sheet works out Current HP itself, so it isn’t changed.' };
   const now = Number(cell.getValue());
   if (cell.getValue() === '' || !Number.isFinite(now)) return { error: 'Their sheet’s Current HP is empty: pick it there first.' };
-  const top = Number.isFinite(body) && body >= 0 && body <= most ? Math.min(now, body) + (most - body) : most;
-  const next = Math.max(now, Math.min(now + gain, top));
-  if (next !== now) cell.setValue(next);
-  return { hp: next, was: now };
+  return { cell: cell, now: now, most: most, body: Number.isFinite(body) && body >= 0 && body <= most ? body : null };
 }
 
 /**
@@ -287,7 +343,8 @@ function spellsOf(ss) {
  * Spends a character's spell points on a spell cast in Tabletop: POST {key, id, spend}; or, for a
  * new day, puts them back to their Maximum spell points: POST {key, id, rest: true}. Answers with
  * their spell points now, or why not (and then changes nothing). Also ticks a prayed spell's Cast
- * (POST {key, id, cast}) and adds a combat rest's roll to Current HP (POST {key, id, heal}).
+ * (POST {key, id, cast}), adds a combat rest's roll to Current HP (POST {key, id, heal}), and a
+ * long rest's HP (POST {key, id, longRest: true}), and takes that off again (POST {key, id, longRestBack}).
  */
 function doPost(e) {
   let body;
@@ -311,7 +368,12 @@ function doPost(e) {
   const heal = Number(body.heal);
   const healing = body.heal !== undefined;
   if (healing && (!Number.isInteger(heal) || heal < 1 || heal > 100)) return reply({ error: 'That isn’t a number of hit points.' });
-  if (!rest && !castSpell && !healing && (!Number.isInteger(spend) || spend < 1 || spend > 100)) return reply({ error: 'That isn’t a number of spell points.' });
+  // A long rest's HP, and Tabletop's Undo of it (version 11 on).
+  const resting = body.longRest === true;
+  const longRestBack = Number(body.longRestBack);
+  const unresting = body.longRestBack !== undefined;
+  if (unresting && (!Number.isInteger(longRestBack) || longRestBack < 1 || longRestBack > 100)) return reply({ error: 'That isn’t a number of hit points.' });
+  if (!rest && !castSpell && !healing && !resting && !unresting && (!Number.isInteger(spend) || spend < 1 || spend > 100)) return reply({ error: 'That isn’t a number of spell points.' });
   let file;
   try {
     file = DriveApp.getFileById(String(body.id));
@@ -330,6 +392,8 @@ function doPost(e) {
     if (!sheet) return reply({ error: 'That isn’t a character sheet.' });
     if (castSpell) return reply(castOn(sheet, castSpell));
     if (healing) return reply(healOn(sheet, heal));
+    if (resting) return reply(longRestOn(sheet));
+    if (unresting) return reply(longRestBackOn(sheet, longRestBack));
     const v = sheet.getRange('A1:B160').getDisplayValues();
     let row = 0;
     let most = NaN;

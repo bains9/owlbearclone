@@ -307,68 +307,157 @@ export function spendKi(room: RoomClient, c: Character, a: KiAbility): boolean {
 }
 
 /**
- * GM: a new day for the whole party: nothing prayed for and ki full, and, with `rest`, their spell
- * points back to full on their sheets (through the GM's script). How many were done, and the
- * first thing that went wrong, if anything. What it changed is kept for a while (newDayUndo), so
- * the GM can take it back.
+ * GM: a new day for the whole party: nothing prayed for and ki full, and, with `rest`, a long
+ * rest of that kind (spell points and HP back on their sheets: partyRest). How many were done, and
+ * the first thing that went wrong, if anything. What it changed can be taken back for a while.
  */
-export async function newPartyDay(room: RoomClient, rest: RestKind | null): Promise<{ done: number; error: string | null }> {
-  const party = room.state.party?.characters ?? [];
-  const undo: NewDayUndo = { at: Date.now(), characters: [] };
-  const results = await Promise.allSettled(
+export async function newPartyDay(room: RoomClient, rest: RestKind | null, opts: { noHp?: string[] } = {}): Promise<{ done: number; error: string | null }> {
+  return partyRest(room, { newDay: true, rest, noHp: opts.noHp });
+}
+
+/** A rest for the party, or some of it, as the GM gives it (partyRest). */
+export interface PartyRest {
+  /** A new day: nothing prayed for (and ki full). */
+  newDay: boolean;
+  /** The long rest that comes with it, of this kind for the spell points (restGain); null for none. */
+  rest: RestKind | null;
+  /** Characters whose HP the long rest leaves alone: the GM unticked them (body points lost that the sheet can't show). */
+  noHp?: string[];
+  /** Only these characters (a long rest from one character's card); the whole party when missing. */
+  only?: string[];
+}
+
+/**
+ * GM: a rest for the party (or the characters in `only`). A new day clears what they've prayed
+ * for and fills their ki. A long rest (8 hours) fills their ki and puts back on their sheets the
+ * spell points of its kind and the HP their sheet's "Long rest (8 hours)" says, only at full body
+ * points (the script checks the sheet as it is), never for anyone in `noHp`. A line in the chat
+ * says what everyone got back. How many characters it was done for, and the first thing that went
+ * wrong, if anything; what it changed is kept for a while (restUndo), so the GM can take it back.
+ */
+export async function partyRest(room: RoomClient, how: PartyRest): Promise<{ done: number; error: string | null }> {
+  const party = (room.state.party?.characters ?? []).filter((c) => !how.only || how.only.includes(c.id));
+  const undo: RestUndo = { at: Date.now(), what: how.newDay ? "day" : "rest", characters: [] };
+  const got: RestGot[] = [];
+  const errors: string[] = [];
+  // Each part of each character's rest on its own: one that fails (an old script, a sheet that
+  // can't be changed) doesn't stop the rest.
+  const step = async (work: () => Promise<void>) => {
+    try {
+      await work();
+    } catch (err) {
+      errors.push((err as Error).message || "That couldn't all be done: check the sheets.");
+    }
+  };
+  await Promise.all(
     party.map(async (c) => {
-      const was: NewDayUndo["characters"][number] = { id: c.id, prayed: { ...(c.prayed ?? {}) }, added: 0 };
+      const was: RestUndo["characters"][number] = { id: c.id, added: 0 };
+      if (how.newDay) was.prayed = { ...(c.prayed ?? {}) };
       if (c.kiLeft !== undefined) was.kiLeft = c.kiLeft;
       undo.characters.push(was);
-      await newPrayerDay(room, c);
-      if (rest && c.maxSp !== null) was.added = await restSpellPoints(room, c, rest);
+      const mine: RestGot = { name: characterLabel(c) };
+      got.push(mine);
+      if (how.newDay) await step(() => newPrayerDay(room, c));
+      else if (how.rest && c.ki && kiLeft(c) < c.ki.max) await step(() => setKi(room, c, c.ki!.max));
+      const kind = how.rest;
+      if (!kind) return;
+      if (c.maxSp !== null) {
+        await step(async () => {
+          was.added = await restSpellPoints(room, c, kind);
+          mine.sp = was.added;
+        });
+      }
+      if (c.longRestHp !== undefined && !how.noHp?.includes(c.id)) {
+        await step(async () => {
+          const r = await longRestHp(room, c);
+          if (r.held) mine.held = true;
+          else if (r.hp > r.was) {
+            mine.hp = { was: r.was, hp: r.hp };
+            was.hp = r.hp - r.was;
+          }
+        });
+      }
     }),
   );
-  const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
-  room.store.set({ newDayUndo: undo });
+  room.store.set((s) => ({ restUndo: [...s.restUndo.filter((u) => Date.now() - u.at < REST_UNDO_MS), undo] }));
+  if (how.rest) room.sendChat(restLine(restTitle(how), got));
   void room.refreshParty();
-  return { done: results.length - (failed ? results.filter((r) => r.status === "rejected").length : 0), error: failed ? (failed.reason as Error).message : null };
+  return { done: party.length, error: errors[0] ?? null };
 }
 
-/** How long the GM can take a new day back. */
-export const NEW_DAY_UNDO_MS = 30 * 60 * 1000;
+/** What one character got back from a rest, for the chat's line. */
+export interface RestGot {
+  name: string;
+  hp?: { was: number; hp: number };
+  /** Lost body points kept the long rest's HP from them. */
+  held?: boolean;
+  sp?: number;
+}
+
+/** The chat's name for a rest: "Long rest (8 hours)", "A new day's successive long rest". */
+export function restTitle(how: Pick<PartyRest, "newDay" | "rest">): string {
+  const kind = how.rest === "successive" ? "successive long rest" : "long rest";
+  return how.newDay ? `A new day's ${kind}` : `${kind[0].toUpperCase()}${kind.slice(1)} (8 hours)`;
+}
 
 /**
- * What a new day for the party changed, to take it back: each character's prayers and ki as they
- * were, and the spell points the new day put on their sheet (`added`).
+ * The chat's line for a rest: who got what back on their sheet. "Long rest (8 hours): Nessa +9 HP
+ * (22 → 31), +11 SP; Gorran no HP back (lost body points)."
  */
-export interface NewDayUndo {
+export function restLine(title: string, got: RestGot[]): string {
+  const parts = got
+    .map((g) => {
+      const bits = [g.hp ? `+${g.hp.hp - g.hp.was} HP (${g.hp.was} → ${g.hp.hp})` : "", g.sp ? `+${g.sp} SP` : "", g.held ? "no HP back (lost body points)" : ""].filter(Boolean);
+      return bits.length ? `${g.name} ${bits.join(", ")}` : "";
+    })
+    .filter(Boolean);
+  return parts.length ? `${title}: ${parts.join("; ")}.` : `${title}: nobody had HP or spell points to get back.`;
+}
+
+/** How long the GM can take a rest (or a new day) back. */
+export const REST_UNDO_MS = 30 * 60 * 1000;
+
+/**
+ * What a rest for the party changed, to take it back: each character's prayers (for a new day)
+ * and ki as they were, and the spell points (`added`) and HP (`hp`) it put on their sheet.
+ */
+export interface RestUndo {
   at: number;
-  characters: { id: string; prayed: Record<string, number>; kiLeft?: number; added: number }[];
+  /** A new day, or a long rest without one. */
+  what: "day" | "rest";
+  characters: { id: string; prayed?: Record<string, number>; kiLeft?: number; added: number; hp?: number }[];
 }
 
 /**
- * GM: takes the last new day back: each character's prayers and ki as they were, and the spell
- * points it put on their sheet taken off again (no more than they have now, so a spell cast since
+ * GM: takes the last rest (or new day) back: each character's prayers and ki as they were, and
+ * the spell points and HP it put on their sheet taken off again (no more spell points than they
+ * have now, and HP down no further than their body points, so a spell cast or damage taken since
  * still counts). The first thing that went wrong, if anything.
  */
-export async function undoNewDay(room: RoomClient): Promise<string | null> {
-  const undo = room.state.newDayUndo;
+export async function undoRest(room: RoomClient): Promise<string | null> {
+  const undo = room.state.restUndo.at(-1);
   if (!undo) return null;
-  room.store.set({ newDayUndo: null });
+  room.store.set((s) => ({ restUndo: s.restUndo.filter((u) => u !== undo) }));
   const results = await Promise.allSettled(
     undo.characters.map(async (was) => {
       const c = room.state.party?.characters.find((x) => x.id === was.id);
       if (!c) return;
-      for (const [spell, left] of Object.entries(was.prayed)) await putPrayed(room, c, { spell, left });
+      for (const [spell, left] of Object.entries(was.prayed ?? {})) await putPrayed(room, c, { spell, left });
       if (was.kiLeft !== undefined) await putPrayed(room, c, { ki: was.kiLeft });
       const back = Math.min(was.added, c.sp ?? 0);
       if (back > 0) showSpellPoints(room, c.id, await spendOnSheet(room, c, back));
+      if (was.hp) await longRestHp(room, c, was.hp);
     }),
   );
+  if (undo.characters.some((c) => c.hp || c.added)) room.sendChat(`${undo.what === "day" ? "The new day" : "The long rest"} is taken back: HP and spell points as they were.`);
   void room.refreshParty();
   const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
-  return failed ? (failed.reason as Error).message || "The new day couldn't all be taken back: check the sheets." : null;
+  return failed ? (failed.reason as Error).message || "That couldn't all be taken back: check the sheets." : null;
 }
 
 /**
- * GM: a character's spell points back to full on their sheet: shown here at once. How many it
- * added (from their spell points as last read).
+ * GM: a character's spell points back on their sheet, by the handbook's rule for the kind of
+ * long rest: shown here at once. How many it added (from their spell points as last read).
  */
 export async function restSpellPoints(room: RoomClient, c: Character, kind: RestKind = "long"): Promise<number> {
   const res = await fetch(`/api/characters/${encodeURIComponent(c.id)}/rest?room=${encodeURIComponent(room.roomId)}`, {
@@ -381,6 +470,26 @@ export async function restSpellPoints(room: RoomClient, c: Character, kind: Rest
   if (!res.ok || typeof data.sp !== "number") throw new Error(data.error ?? `${characterLabel(c)}'s spell points couldn't be filled up (${res.status}).`);
   showSpellPoints(room, c.id, data.sp);
   return Math.max(0, data.sp - (c.sp ?? data.sp));
+}
+
+/**
+ * GM: a long rest's HP on a character's sheet (what their sheet's "Long rest (8 hours)" says,
+ * only at full body points, up to Maximum HP), or, with `undo`, that many taken off again. Shown
+ * here at once. Their HP before and now, and held when lost body points kept it from them.
+ */
+export async function longRestHp(room: RoomClient, c: Character, undo?: number): Promise<{ hp: number; was: number; held: boolean }> {
+  const res = await fetch(`/api/characters/${encodeURIComponent(c.id)}/long-rest?room=${encodeURIComponent(room.roomId)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Tabletop-User": room.profileInfo.uid },
+    body: JSON.stringify(undo ? { undo } : {}),
+    credentials: "same-origin",
+  });
+  const data = (await res.json().catch(() => ({}))) as { error?: string; hp?: number; was?: number; held?: boolean };
+  if (!res.ok || typeof data.hp !== "number" || typeof data.was !== "number") throw new Error(data.error ?? `${characterLabel(c)}'s long rest HP didn't work (${res.status}).`);
+  const hp = data.hp;
+  const party = room.state.party;
+  if (party) room.store.set({ party: { ...party, characters: party.characters.map((x) => (x.id === c.id ? { ...x, hp } : x)) } });
+  return { hp, was: data.was, held: data.held === true };
 }
 
 /**

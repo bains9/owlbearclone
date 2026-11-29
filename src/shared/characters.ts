@@ -68,6 +68,11 @@ export interface Character {
    */
   magicRest?: boolean;
   /**
+   * The HP a long rest (8 hours) gives back, as their sheet works it out from their class's hit die
+   * and CON ("Regain 9 HP (must be at full body points)"): only at full body points (version 11 on).
+   */
+  longRestHp?: number;
+  /**
    * The ranged weapons (by the sheet's name for them) the GM marked as matched to their strength,
    * which add their STR bonus to damage like a melee weapon (kept by the Worker, for every room).
    */
@@ -159,7 +164,7 @@ export interface CharacterPlayer {
  * The newest version of the GM's character sheets script (scripts/character-sheets.gs, its VERSION):
  * the GM is told when theirs is older.
  */
-export const SCRIPT_VERSION = 10;
+export const SCRIPT_VERSION = 11;
 
 export interface CharactersReply {
   /** Whether the GM has set up the character sheets (Room settings › Character sheets). */
@@ -222,6 +227,7 @@ export function cleanCharacter(raw: unknown): Character | null {
   const ki = cleanKi(r.ki);
   const combatRest = combatRestDice(r.combatRest);
   const bodyPoints = num(r.bodyPoints);
+  const longRestHp = longRestHpOf(r.longRest);
   const count = (v: unknown) => {
     const n = num(v);
     return n === null ? 0 : Math.max(0, Math.min(99, Math.round(n)));
@@ -281,6 +287,7 @@ export function cleanCharacter(raw: unknown): Character | null {
     ...(combatRest ? { combatRest } : {}),
     ...(r.magicRest === true ? { magicRest: true } : {}),
     ...(bodyPoints !== null && bodyPoints >= 0 && bodyPoints <= 99 ? { bodyPoints: Math.round(bodyPoints) } : {}),
+    ...(longRestHp !== null ? { longRestHp } : {}),
   };
 }
 
@@ -477,6 +484,40 @@ export function fatigueToRegain(c: Pick<Character, "hp" | "maxHp" | "bodyPoints"
 
 /** The most HP one combat rest can give back, as the script takes it. */
 export const MAX_HEAL = 100;
+
+/**
+ * The HP a long rest gives back, from the sheet's "Long rest (8 hours)" ("Regain 9 HP (must be at
+ * full body points)"), which works it out by the handbook: their class's hit die at its most, and
+ * their CON bonus. Null when it doesn't say (a script before version 11, or no class yet).
+ */
+export function longRestHpOf(v: unknown): number | null {
+  const n = typeof v === "number" ? v : typeof v === "string" ? Number(/^\s*Regain\s+(\d{1,3})\s+HP\b/i.exec(v)?.[1] ?? NaN) : NaN;
+  return Number.isInteger(n) && n >= 1 && n <= MAX_HEAL ? n : null;
+}
+
+/** What one long rest would give a character back, as Table last read their sheet. */
+export interface LongRestGain {
+  /** HP back, up to their Maximum HP: 0 when `held`; null when their sheet doesn't say (a script before version 11). */
+  hp: number | null;
+  /** Their Current HP is below their body points: they've lost some, so the long rest gives them no HP. */
+  held: boolean;
+  /** Spell points back, up to their Maximum (restGain); null for no caster, or a sheet that doesn't say. */
+  sp: number | null;
+}
+
+/**
+ * What a long rest (`kind`, for the spell points) would give a character back: their sheet's
+ * long-rest HP, only at full body points (the handbook's "must be at full body points") and up to
+ * Maximum HP, and the spell points of that kind of rest. The script checks the body points again
+ * on the sheet as it is when it writes.
+ */
+export function longRestGain(c: Pick<Character, "hp" | "maxHp" | "bodyPoints" | "longRestHp" | "sp" | "maxSp" | "rest">, kind: RestKind): LongRestGain {
+  const held = c.hp !== null && c.bodyPoints !== undefined && c.hp < c.bodyPoints;
+  const hp = c.longRestHp === undefined || c.hp === null || c.maxHp === null ? null : held ? 0 : Math.max(0, Math.min(c.longRestHp, c.maxHp - c.hp));
+  const gain = restGain(c, kind);
+  const sp = gain === null || c.sp === null || c.maxSp === null ? null : Math.max(0, Math.min(gain, c.maxSp - c.sp));
+  return { hp, held, sp };
+}
 
 /** The die rolled for initiative, by the group's handbook: one d10, with the sheet's initiative bonus (its INT bonus) added. */
 export const INITIATIVE_DIE = "1d10";

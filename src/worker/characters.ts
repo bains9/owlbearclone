@@ -20,6 +20,14 @@ const KEEP_S = 24 * 60 * 60;
 const SCRIPT_MS = 30_000;
 /** The script's address: an Apps Script web app's. */
 export const SCRIPT_URL = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,200}\/exec$/;
+
+/**
+ * Whether the GM may give this as the sheets' script's address: an Apps Script web app's, or,
+ * for a page served from this computer only, a stand-in for one here too (as the backups take).
+ */
+export function sheetsAddressOk(source: string, url: URL): boolean {
+  return SCRIPT_URL.test(source) || (url.hostname === "localhost" && /^http:\/\/localhost:\d+\/exec$/.test(source));
+}
 /** A sheet's id, as R2 keys and addresses use it. */
 export const SHEET_ID = /^[A-Za-z0-9_-]{20,80}$/;
 /** A figure the GM chooses for a character: an icon's id, as author_icon (pages draw only the ones they know). */
@@ -165,6 +173,50 @@ export async function healOnSheet(source: string, key: string, sheetId: string, 
   if (typeof body.error === "string") return { error: `The HP wasn't added: ${body.error.slice(0, 200)}` };
   const hp = body.hp, was = body.was;
   return typeof hp === "number" && Number.isFinite(hp) && typeof was === "number" && Number.isFinite(was) ? { hp, was } : { error: "The character sheets' script didn't say what their HP is now." };
+}
+
+/**
+ * A long rest's HP (GM): what their sheet's own "Long rest (8 hours)" says added to a character's
+ * Current HP, through the GM's script (version 11 on), which reads it, checks they're at full body
+ * points as the sheet is now, and stops at Maximum HP. Their HP before and now (held: lost body
+ * points kept it from them), or why not.
+ */
+export async function longRestOnSheet(source: string, key: string, sheetId: string, fetcher: typeof fetch = fetch): Promise<{ hp: number; was: number; held: boolean } | { error: string }> {
+  const done = await askHp(source, { key, id: sheetId, longRest: true }, fetcher, "the HP wasn't added", "add a long rest's HP");
+  return "error" in done ? done : { ...done, held: done.held === true };
+}
+
+/**
+ * The GM's Undo of a long rest: the HP it gave (`n`) taken off a character's Current HP again,
+ * through the GM's script (version 11 on), fatigue only. Their HP before and now, or why not.
+ */
+export async function longRestBackOnSheet(source: string, key: string, sheetId: string, n: number, fetcher: typeof fetch = fetch): Promise<{ hp: number; was: number } | { error: string }> {
+  const done = await askHp(source, { key, id: sheetId, longRestBack: n }, fetcher, "the HP wasn't taken back", "take a long rest's HP back");
+  return "error" in done ? done : { hp: done.hp, was: done.was };
+}
+
+/** A change to Current HP, asked of the GM's script: its HP before and now, or why not, in plain words. */
+async function askHp(source: string, body: Record<string, unknown>, fetcher: typeof fetch, notDone: string, cant: string): Promise<{ hp: number; was: number; held?: unknown } | { error: string }> {
+  let res: Response;
+  try {
+    res = await fetcher(source, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(body),
+      redirect: "follow",
+      signal: AbortSignal.timeout(SCRIPT_MS),
+    });
+  } catch {
+    return { error: `The character sheets didn't answer in time, so ${notDone}. Change it on the sheet.` };
+  }
+  const reply = (await res.json().catch(() => null)) as { hp?: unknown; was?: unknown; held?: unknown; error?: unknown } | null;
+  // A script before version 11 takes it for a spend of nothing, and says it isn't a number.
+  if (!res.ok || !reply || (typeof reply.error === "string" && /number of spell points/.test(reply.error))) {
+    return { error: `The character sheets' script can't ${cant} yet: the GM needs to update it (Help › Set up the character sheets).` };
+  }
+  if (typeof reply.error === "string") return { error: `${notDone[0].toUpperCase()}${notDone.slice(1)}: ${reply.error.slice(0, 200)}` };
+  const hp = reply.hp, was = reply.was;
+  return typeof hp === "number" && Number.isFinite(hp) && typeof was === "number" && Number.isFinite(was) ? { hp, was, held: reply.held } : { error: "The character sheets' script didn't say what their HP is now." };
 }
 
 export interface PartyEnv {

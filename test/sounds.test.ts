@@ -939,8 +939,8 @@ describe("the page", () => {
 
   it("says so in What's new and the guide", () => {
     const news = GUIDE.find((s) => s.id === "whats-new")!;
-    expect(news.intro).toContain("The latest updates came out on 22 November 2026.");
-    const part = news.parts[11];
+    expect(news.intro).toContain("The latest updates came out on 29 November 2026.");
+    const part = news.parts[12];
     expect(part.title).toContain("background sound");
     const words = [...part.steps, ...part.notes].join(" ");
     for (const label of ["**Sound**", "**Add**", "**Switch**", "**Stop all**", "**Your volume**"]) expect(words).toContain(label);

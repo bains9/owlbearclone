@@ -16,8 +16,25 @@ export const GUIDE: GuideSection[] = [
     "id": "whats-new",
     "title": "What's new",
     "audience": "everyone",
-    "intro": "What's changed in Tabletop, newest first. The latest updates came out on 22 November 2026. If a Tabletop page shows **Update: Reload** in its top bar, click it to get the newest version.",
+    "intro": "What's changed in Tabletop, newest first. The latest updates came out on 29 November 2026. If a Tabletop page shows **Update: Reload** in its top bar, click it to get the newest version.",
     "parts": [
+      {
+        "title": "GM: a long rest gives HP back too (29 November 2026)",
+        "steps": [
+          "A long rest now gives back HP as well as spell points, on each character's sheet. The HP is what their sheet's **Long rest (8 hours)** says: their class's hit die at its most, plus their CON bonus.",
+          "Only someone at full body points gets it. A character whose HP is below their body points has lost some, and gets none. Only fatigue comes back, never past their Maximum HP.",
+          "**New day for the party** comes with the rest you pick beside it under **Rest**: **Long rest**, **Successive long rest** (a second day of rest, for spell points) or **No rest**.",
+          "**Long rest for the party** is the rest without a new day: 8 hours, prayers kept, ki full. Use it for a second or third long rest in a day. Each one gives the HP again.",
+          "Either one asks first and lists what each character gets back. Untick someone's HP to leave it out, then click **Start the new day** or **Give the long rest**.",
+          "On a character's card, **Long rest** gives that one character the same. It replaces the battery that was beside a caster's spell points."
+        ],
+        "notes": [
+          "Why the tick: a sheet keeps one HP number. Someone who dropped into their body points and then got fatigue back with a combat rest shows HP above their body points, so the sheet can't tell that their body points are still down. Untick them until those heal.",
+          "A line in the chat says who got what back.",
+          "For half an hour, **Undo the long rest** (or **Undo the new day**) takes it back, newest first. The HP and spell points it gave come off again, but HP no lower than their body points, so damage taken since still counts.",
+          "This needs the sheets' script's new version (11). See **Set up the character sheets (GM)**. Until it's updated, a long rest gives spell points only, and the list says so."
+        ]
+      },
       {
         "title": "GM: move tokens to another room (22 November 2026)",
         "steps": [
@@ -1644,8 +1661,25 @@ export const GUIDE: GuideSection[] = [
           "A caster's card lists their **Spells**: click one to cast it from them, and its spell points come off their sheet. See **Spell effects**.",
           "A bow or crossbow matched to the character's strength adds their STR bonus to its damage, as a melee weapon does. GM: click **STR** beside it on their card to mark it (every room); it lights up, and everyone's card adds the bonus.",
           "What the card shows is the sheet as last read, a minute or so ago at most (if the sheets can't be read for a while, the card keeps their last reading). To change HP or spell points, change them in the sheet.",
-          "**Ki:** a Samurai's card shows the ki pool for their level (from their sheet), what's left today, and the ki abilities they have, each with its cost. Their player or the GM clicks one to use it (its ki comes off, and a line goes in the chat), or sets what's left with − and +. **New day** on the card, or the GM's **New day for the party**, fills it.",
-          "**New day for the party** (GM, in **Tokens & images** under the party): every character's prayers cleared and ki filled, and, ticked, their spell points back to full on their sheets."
+          "**Ki:** a Samurai's card shows the ki pool for their level (from their sheet), what's left today, and the ki abilities they have, each with its cost. Their player or the GM clicks one to use it (its ki comes off, and a line goes in the chat), or sets what's left with − and +. **New day** on the card, the GM's **New day for the party**, or a long rest fills it.",
+          "**New day for the party** and **Long rest for the party** (GM, in **Tokens & images** under the party, and under the date): see **A long rest, and a new day (GM)**.",
+          "GM: **Long rest** on a character's card gives that one character a long rest (see **A long rest, and a new day (GM)**). It shows while they have HP, spell points or ki to get back."
+        ]
+      },
+      {
+        "title": "A long rest, and a new day (GM)",
+        "steps": [
+          "Under the party in **Tokens & images**, or under the date in the calendar, pick the rest under **Rest**: **Long rest**, **Successive long rest** or **No rest**.",
+          "Click **New day for the party** for a new day: every character's prayers cleared and ki full, with that rest. Or click **Long rest for the party** for the rest alone: 8 hours, prayers kept, ki full.",
+          "Tabletop lists what each character gets back on their sheet. Untick a character's HP to leave it out.",
+          "Click **Start the new day** or **Give the long rest**, or **Cancel**."
+        ],
+        "notes": [
+          "HP: what their sheet's **Long rest (8 hours)** says (their class's hit die at its most, plus their CON bonus), up to their Maximum HP, and only at full body points: someone whose HP is below their body points has lost some, and gets none. Long rests can follow each other, each giving the HP again.",
+          "Untick someone who dropped into their body points and has since got fatigue back (a combat rest, say): their HP is above their body points again, so their sheet can't show that some are still lost.",
+          "Spell points: a **long rest** gives 3 × caster level + CON bonus + spell-stat bonus; a **successive long rest** (a second day of rest) 3 × (level + CON + stat), up to their maximum.",
+          "A line in the chat says who got what back.",
+          "For half an hour after, **Undo the long rest** (or **Undo the new day**) puts prayers and ki back as they were and takes the HP and spell points it gave off their sheets again (a spell cast since still counts, and HP goes no lower than their body points). Several can be undone, newest first."
         ]
       },
       {
@@ -1669,8 +1703,8 @@ export const GUIDE: GuideSection[] = [
         ],
         "notes": [
           "The script reads only the sheets in that folder, and only what the cards show. Nothing has to be shared with anyone.",
-          "What it changes: a character's **Current spell points**, when they cast a spell from their card (never below 0) or after a rest; a prayed spell's **Cast**; and their **Current HP** after a **Combat rest** from their card (version 10 on), never past what fatigue gives back. Never a cell the sheet works out with a formula. Tabletop sends a key with each change, which the script keeps the first time (TABLE_KEY in its properties); after that it takes changes from that Tabletop only.",
-          "A new version of the script (from 31 October 2026) reads each sheet's Spells tab and takes spell points off, for the **Spells** on casters' cards; its version 6 also reads a Samurai's ki and puts spell points back to full for **New day for the party**, version 7 says which it is, so the party in **Tokens & images** tells you when a newer one is out, and version 10 (3 November 2026) reads each character's combat rest and adds a **Combat rest** to their HP. To update yours, paste the new script over the old one, then **Deploy** › **Manage deployments** › edit › **New version**: its address stays the same.",
+          "What it changes: a character's **Current spell points**, when they cast a spell from their card (never below 0) or after a rest; a prayed spell's **Cast**; their **Current HP** after a **Combat rest** from their card (version 10 on), never past what fatigue gives back; and their **Current HP** after a long rest (version 11 on), only at full body points, and off again for **Undo**. Never a cell the sheet works out with a formula. Tabletop sends a key with each change, which the script keeps the first time (TABLE_KEY in its properties); after that it takes changes from that Tabletop only.",
+          "A new version of the script (from 31 October 2026) reads each sheet's Spells tab and takes spell points off, for the **Spells** on casters' cards; its version 6 also reads a Samurai's ki and puts spell points back to full for **New day for the party**, version 7 says which it is, so the party in **Tokens & images** tells you when a newer one is out, version 10 (3 November 2026) reads each character's combat rest and adds a **Combat rest** to their HP, and version 11 (29 November 2026) gives back the HP of their sheet's **Long rest (8 hours)** on a long rest. To update yours, paste the new script over the old one, then **Deploy** › **Manage deployments** › edit › **New version**: its address stays the same.",
           "A new character: make a copy of a sheet in the folder. They show up within a minute or two.",
           "It's set once for all your rooms: the party (their names, players, cards and HP) shows in every room, to everyone in it. A card's link to a sheet opens it only for those the sheet is shared with in Google."
         ]

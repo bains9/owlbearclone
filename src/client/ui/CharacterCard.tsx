@@ -13,7 +13,7 @@
 // choice) are rolled into the chat and added to their HP on the sheet, up to what fatigue gives back.
 
 import { useState } from "preact/hooks";
-import { BatteryFull, ChevronDown, ChevronUp, Dices, ExternalLink } from "lucide-preact";
+import { BedDouble, ChevronDown, ChevronUp, Dices, ExternalLink } from "lucide-preact";
 import {
   DAMAGE_ROLLS,
   INITIATIVE_DIE,
@@ -28,13 +28,14 @@ import {
   critOf,
   damageRoll,
   fatigueToRegain,
+  longRestGain,
   magicRestDice,
   withModifier,
   type Character,
 } from "../../shared/characters";
 import { castList, highestLevel, type CastSpell } from "../../shared/spellfx";
 import type { ChatMessage } from "../../shared/types";
-import { castAs, castFromCard, castLevel, castingCost, kiLeft, mayPray, newPrayerDay, restSpellPoints, setCharacterStrMatched, setKi, setPrayed, spendKi, takeCombatRest } from "../party";
+import { castAs, castFromCard, castLevel, castingCost, kiLeft, mayPray, newPrayerDay, partyRest, setCharacterStrMatched, setKi, setPrayed, spendKi, takeCombatRest } from "../party";
 import { NARROW, cx, useRoom, useRoomState } from "./common";
 
 const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
@@ -287,13 +288,16 @@ export function CharacterCard(props: { c: Character; tokenId?: string | null }) 
   const sneak = sneakFor === c.id;
   const [folded, setFolded] = useCardFolded();
   const more = c.attacks.length > 0 || (c.spells?.length ?? 0) > 0;
-  // GM: this one character's spell points back to full on their sheet (a rest of their own).
+  // GM: a long rest for this one character (8 hours, prayers kept): HP by their sheet's own Long
+  // rest (8 hours), only at full body points, spell points, and ki full. The chat says what came
+  // back; Undo is beside New day for the party.
+  const gain = gm ? longRestGain(c, "long") : null;
+  const restBits = gain ? [gain.hp ? `+${gain.hp} HP` : "", gain.sp ? `+${gain.sp} SP` : "", c.ki && kiLeft(c) < c.ki.max ? "ki" : ""].filter(Boolean) : [];
   const [filling, setFilling] = useState(false);
-  const fillUp = () => {
+  const longRest = () => {
     setFilling(true);
-    restSpellPoints(room, c, "long")
-      .then((added) => room.toast(`${who}'s long rest: ${added} spell point${added === 1 ? "" : "s"} back on their sheet.`))
-      .catch((err: Error) => room.toast(err.message, "error"))
+    partyRest(room, { newDay: false, rest: "long", only: [c.id] })
+      .then(({ error }) => room.toast(error ?? `${who}'s long rest is on their sheet (Undo is beside New day for the party).`, error ? "error" : undefined))
       .finally(() => setFilling(false));
   };
   // Their player or the GM: a combat rest after a fight, while they have fatigue to get back.
@@ -340,9 +344,9 @@ export function CharacterCard(props: { c: Character; tokenId?: string | null }) 
           </span>
         </div>
       )}
-      {mayRest && (c.combatRest || magicDice) && (
+      {((mayRest && (c.combatRest || magicDice)) || restBits.length > 0) && (
         <div class="character-rest">
-          {c.combatRest && (
+          {mayRest && c.combatRest && (
             <button
               class="btn btn-sm"
               disabled={resting}
@@ -360,6 +364,16 @@ export function CharacterCard(props: { c: Character; tokenId?: string | null }) 
               onClick={() => takeRest(true)}
             >
               Magical damage · {combatRestText(magicDice)}
+            </button>
+          )}
+          {restBits.length > 0 && (
+            <button
+              class="btn btn-sm"
+              disabled={filling}
+              title={`A long rest for ${who} (8 hours, prayers kept): HP back by their sheet's Long rest (8 hours), only at full body points${gain?.held ? " (they've lost body points, so none now)" : ""}, spell points by the handbook (3 × level + CON + spell stat), and ki full.`}
+              onClick={longRest}
+            >
+              <BedDouble size={14} /> Long rest · {restBits.join(" · ")}
             </button>
           )}
         </div>
@@ -386,17 +400,6 @@ export function CharacterCard(props: { c: Character; tokenId?: string | null }) 
         {c.sp !== null && c.maxSp !== null && (
           <span title="Spell points">
             SP {c.sp} / {c.maxSp}
-            {gm && c.sp < c.maxSp && (
-              <button
-                class="link-btn sp-full"
-                disabled={filling}
-                title="A long rest: spell points back on their sheet by the handbook's rule (3 × level + CON + spell stat)"
-                aria-label="A long rest: spell points back on their sheet"
-                onClick={fillUp}
-              >
-                <BatteryFull size={14} />
-              </button>
-            )}
           </span>
         )}
         {c.ki && (

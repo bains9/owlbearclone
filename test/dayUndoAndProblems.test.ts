@@ -3,7 +3,7 @@
 // and what fails on someone's device reaches the GM (31 October 2026, the second "do all").
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GUIDE } from "../src/client/guide";
-import { newPartyDay, restSpellPoints, undoNewDay } from "../src/client/party";
+import { newPartyDay, restSpellPoints, undoRest } from "../src/client/party";
 import { pageErrorOf } from "../src/client/pageErrors";
 import { RoomClient } from "../src/client/room/client";
 import { SCRIPT_VERSION, cleanCharacter, type Character } from "../src/shared/characters";
@@ -39,10 +39,10 @@ afterEach(() => vi.restoreAllMocks());
 describe("a new day for the party", () => {
   it("asks first, saying what it'll do to how many, and offers Undo for half an hour", () => {
     const ui = read("src/client/ui/PartySection.tsx");
-    expect(ui).toContain("onClick={() => setAsking(true)}");
-    expect(ui).toContain("A new day for {who}: prayers cleared and ki full{rest !== \"none\" ? `, and a ${restName(rest)}'s spell points back on their sheets` : \"\"}.");
-    for (const words of ["Start the new day", "Cancel", "Undo the new day"]) expect(ui).toContain(words);
-    expect(read("src/client/party.ts")).toContain("export const NEW_DAY_UNDO_MS = 30 * 60 * 1000;");
+    expect(ui).toContain('onClick={() => ask("day")}');
+    expect(ui).toContain("? `A new day for ${who}: prayers cleared and ki full${kind ? `, and a ${restName(kind)}` : \"\"}.`");
+    for (const words of ["Start the new day", "Cancel", '"new day"']) expect(ui).toContain(words);
+    expect(read("src/client/party.ts")).toContain("export const REST_UNDO_MS = 30 * 60 * 1000;");
   });
 
   it("is taken back: prayers and ki as they were, and the spell points it added taken off again", async () => {
@@ -54,18 +54,18 @@ describe("a new day for the party", () => {
       return Response.json({ ok: true, prayed: {} });
     });
     await newPartyDay(room, "long");
-    expect(room.state.newDayUndo?.characters).toEqual([{ id: SHEET, prayed: { "Light (R)": 1, Bless: 0 }, kiLeft: 2, added: 11 }]);
+    expect(room.state.restUndo.at(-1)?.characters).toEqual([{ id: SHEET, prayed: { "Light (R)": 1, Bless: 0 }, kiLeft: 2, added: 11 }]);
     // A spell cast since: 3 off, so 12 now.
     room.store.set({ party: { ...room.state.party!, characters: [{ ...room.state.party!.characters[0], sp: 12 }] } });
     sent.mockClear();
-    expect(await undoNewDay(room)).toBeNull();
+    expect(await undoRest(room)).toBeNull();
     expect(calls(sent)).toEqual([
       ["prayed", "PUT", JSON.stringify({ spell: "Light (R)", left: 1 })],
       ["prayed", "PUT", JSON.stringify({ spell: "Bless", left: 0 })],
       ["prayed", "PUT", JSON.stringify({ ki: 2 })],
       ["spend", "POST", JSON.stringify({ spend: 11 })],
     ]);
-    expect(room.state.newDayUndo).toBeNull();
+    expect(room.state.restUndo).toEqual([]);
     expect(room.state.party!.characters[0].sp).toBe(4);
   });
 
@@ -77,16 +77,15 @@ describe("a new day for the party", () => {
     await newPartyDay(room, "long");
     room.store.set({ party: { ...room.state.party!, characters: [{ ...room.state.party!.characters[0], sp: 5 }] } });
     const sent = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ ok: true, sp: 0, prayed: {} }));
-    await undoNewDay(room);
+    await undoRest(room);
     expect(calls(sent).at(-1)).toEqual(["spend", "POST", JSON.stringify({ spend: 5 })]);
   });
 });
 
 describe("one character's spell points back to full", () => {
-  it("is the GM's, beside their spell points on the card, when they're short", () => {
+  it("is the GM's Long rest on their card (29 November 2026: HP too, test/longRest.test.ts)", () => {
     const card = read("src/client/ui/CharacterCard.tsx");
-    expect(card).toContain("{gm && c.sp < c.maxSp && (");
-    expect(card).toContain('aria-label="A long rest: spell points back on their sheet"');
+    expect(card).toContain('gain.sp ? `+${gain.sp} SP` : ""');
   });
 
   it("fills their sheet up and says how many it added", async () => {
@@ -194,7 +193,7 @@ describe("problems on devices", () => {
 
 describe("in the guide", () => {
   it("leads What's new, and says how", () => {
-    expect(GUIDE[0].parts[22].title).toBe("New day asks first and can be undone, one character's spell points, and problems on devices (31 October 2026)");
+    expect(GUIDE[0].parts[23].title).toBe("New day asks first and can be undone, one character's spell points, and problems on devices (31 October 2026)");
     const all = JSON.stringify(GUIDE);
     for (const words of ["**Start the new day**", "**Undo the new day**", "**Problems on devices**", "version 7 says which it is"]) expect(all).toContain(words);
   });

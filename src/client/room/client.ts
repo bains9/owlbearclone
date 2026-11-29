@@ -10,7 +10,7 @@ import type { StingId } from "../../shared/sounds";
 import type { Handout, VaultIndex } from "../../shared/vault";
 import { MAX_EXPLORE_BATCH, addExplored, emptyBits, exploreSlot, isSceneSlot, keyCells, textToBits } from "../../shared/explore";
 import type { Explored } from "../../shared/explore";
-import type { NewDayUndo } from "../party";
+import type { RestUndo } from "../party";
 import { creaturesJoin } from "../initiative";
 import { deviceOf, type Problem } from "../../shared/problems";
 import { INDOORS, eventsOn, isNight, seasonLookOf, snowDepth, type Calendar } from "../../shared/calendar";
@@ -274,8 +274,8 @@ export interface RoomState {
    * bars stack as on a phone, the character card in the selection bar's stack (useStageNarrow).
    */
   stageNarrow: boolean;
-  /** GM: what the last new day for the party changed, to take it back (for NEW_DAY_UNDO_MS: undoNewDay). */
-  newDayUndo: NewDayUndo | null;
+  /** GM: what the party's last rests and new days changed, the newest last, to take them back (for REST_UNDO_MS: undoRest). */
+  restUndo: RestUndo[];
   /** GM: what failed on people's devices, newest first (shared/problems.ts). */
   problems: Problem[];
   /** The campaign's calendar (shared/calendar.ts), as this page may see it; null before the GM makes one. */
@@ -607,7 +607,7 @@ export class RoomClient {
       sendPick: null,
       placed: {},
       stageNarrow: false,
-      newDayUndo: null,
+      restUndo: [],
       problems: [],
       calendar: null,
       calendarVersion: 0,
