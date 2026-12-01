@@ -59,6 +59,11 @@ describe("a sheet's spells, as the Spells tool knows them", () => {
     expect(tableSpellsFor("Protection from spirits")).toEqual(["Protection from Spirits"]);
     expect(tableSpellsFor("Detect Magic (1)")).toEqual([]);
     expect(tableSpellsFor("Bat’s Ear")).toEqual([]);
+    // The 30-11-26 mage book: the 2nd-level Battering Ram is now "I", the 4th-level one "II", and the
+    // 4th-level Claw is "Invisible Claw", which shows nothing.
+    expect(tableSpellsFor("Battering Ram I")).toEqual(["Battering Ram I"]);
+    expect(tableSpellsFor("Battering Ram II")).toEqual(["Battering Ram II"]);
+    expect(tableSpellsFor("Invisible Claw")).toEqual([]);
   });
 
   it("list them all, castable first by level, with the prayed-for ones' casts left", () => {
