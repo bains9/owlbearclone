@@ -66,10 +66,11 @@ export const PC_FIGURE_CHOICES: readonly { icon: string; name: string }[] = [
   { icon: "delapouite_sun-priest", name: "Sun priest" },
   { icon: "lorc_embrassed-energy", name: "Embraced energy" },
   { icon: "darkzaitzev_hooded-assassin", name: "Hooded assassin" },
-  { icon: "delapouite_high-kick", name: "High kick" },
+  { icon: "delapouite_high-kick", name: "Monk (man)" },
   { icon: "lorc_fire-silhouette", name: "Fire silhouette" },
   { icon: "lorc_meditation", name: "Meditation" },
   { icon: "delapouite_fencer", name: "Fencer" },
   { icon: "lorc_bowman-woman", name: "Bowwoman" },
   { icon: "cathelineau_duelist", name: "Duelist" },
+  { icon: "delapouite_high-kick-woman", name: "Monk (woman)" },
 ];

@@ -19,6 +19,18 @@ export const GUIDE: GuideSection[] = [
     "intro": "What's changed in Tabletop, newest first. The latest updates came out on 30 November 2026. If a Tabletop page shows **Update: Reload** in its top bar, click it to get the newest version.",
     "parts": [
       {
+        "title": "GM: a monk woman for the party's tokens (30 November 2026)",
+        "steps": [
+          "Open **Tokens & images**. Beside a character in the **Party**, click the figure button (a standing person) and choose **Monk (woman)**: the monk's high kick, with a long ponytail flying back.",
+          "The high kick a monk gets is now called **Monk (man)** in that list. It's the same figure as before, and it's still every monk's own."
+        ],
+        "notes": [
+          "Any character can have either one, whatever their class. It's drawn in their race's colour, with their own class's rim and shield.",
+          "A token already on the map keeps its picture: delete it and place them again.",
+          "See **A character's figure, or a picture of your own (GM)** in **Character sheets**."
+        ]
+      },
+      {
         "title": "Advantage and disadvantage by the handbook (30 November 2026)",
         "steps": [
           "**Advantage** and **Disadvantage** in the dice tray now go by the group's handbook, not D&D: your 2d10 and your bonus are rolled twice, and the higher total is kept for advantage, the lower for disadvantage. Until now they rolled two d20s.",
@@ -1733,7 +1745,7 @@ export const GUIDE: GuideSection[] = [
         "title": "A character's figure, or a picture of your own (GM)",
         "steps": [
           "Open **Tokens & images**.",
-          "Beside a character in the **Party**, click the figure button (a standing person) and choose their figure: their class's, or any other (a bowwoman, a swordwoman, a fencer, a duelist with a rapier and a short sword...).",
+          "Beside a character in the **Party**, click the figure button (a standing person) and choose their figure: their class's, or any other (a bowwoman, a swordwoman, a monk woman, a fencer, a duelist with a rapier and a short sword...).",
           "Or click the picture button and choose an image of your own (a full-body picture with a see-through background looks best). To go back to their figure, click the arrow under the figure button."
         ],
         "notes": [
@@ -1910,7 +1922,8 @@ export const GUIDE: GuideSection[] = [
         "notes": [
           "Monster icons by Lorc, Delapouite, Caro Asercion, Cathelineau and Skoll (recoloured and set on token discs), from [game-icons.net](https://game-icons.net), under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).",
           "The same credit is at the bottom of the **Monsters** tab.",
-          "NPC icons by Delapouite, Lorc, Cathelineau and Caro Asercion (recoloured and set on token discs), from [game-icons.net](https://game-icons.net), under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The races and classes themselves are the group's own, from its campaign handbook. The same credit is at the bottom of the **NPCs** tab."
+          "NPC icons by Delapouite, Lorc, Cathelineau and Caro Asercion (recoloured and set on token discs), from [game-icons.net](https://game-icons.net), under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The races and classes themselves are the group's own, from its campaign handbook. The same credit is at the bottom of the **NPCs** tab.",
+          "Character figures by Cathelineau, DarkZaitzev, Lorc and Delapouite (recoloured and outlined), from [game-icons.net](https://game-icons.net), under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Three were changed for Tabletop: the bowwoman is Lorc's bowman with long hair and a tunic, the duelist is Cathelineau's swordwoman with a rapier for her shield and long hair, and the monk woman is Delapouite's high kick with a ponytail."
         ]
       }
     ]

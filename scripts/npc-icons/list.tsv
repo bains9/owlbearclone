@@ -38,9 +38,10 @@ figure	cleric	Sun priest	delapouite_sun-priest	-		Figures
 figure	war-cleric	Embraced energy	lorc_embrassed-energy	-		Figures
 figure	nature-cleric	Sun priest	delapouite_sun-priest	-		Figures
 figure	rogue	Hooded assassin	darkzaitzev_hooded-assassin	-		Figures
-figure	monk	High kick	delapouite_high-kick	-		Figures
+figure	monk	Monk (man)	delapouite_high-kick	-		Figures
 figure	mage	Fire silhouette	lorc_fire-silhouette	-		Figures
 figure	shaman	Meditation	lorc_meditation	-		Figures
 pose	fencer	Fencer	delapouite_fencer	-		Figures
 pose	bowwoman	Bowwoman	lorc_bowman-woman	-		Figures
 pose	duelist	Duelist	cathelineau_duelist	-		Figures
+pose	monk-woman	Monk (woman)	delapouite_high-kick-woman	-		Figures

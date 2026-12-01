@@ -20,6 +20,8 @@ import { parseDice } from "../src/shared/dice";
 import { sanitizeItem, sanitizeSet } from "../src/shared/sanitize";
 import { figureFor } from "../src/client/npcs/pcArt";
 import { classFigureOf, classesOf, figureOf, raceOf } from "../src/client/npcs/pcTokens";
+import { NPC_ICONS } from "../src/client/npcs/icons";
+import { PC_FIGURE_CHOICES } from "../src/client/npcs/table";
 import { characterAssetName, setCharacterPlayer } from "../src/client/party";
 import { RoomClient } from "../src/client/room/client";
 import { GUIDE } from "../src/client/guide";
@@ -233,6 +235,31 @@ describe("a character from their sheet", () => {
     expect(figureOf(chosen)).toBe("lorc_bowman-woman");
     expect(classFigureOf(chosen)).toBe("lorc_bowman");
     expect(figureOf({ ...c, figure: "lorc_no-such-figure" })).toBe("lorc_bowman");
+  });
+
+  it("has a monk man and a monk woman in the GM's choice of figures, the man a monk's own", async () => {
+    const c = cleanCharacter(raw)!;
+    const monk: Character = { ...c, cls: "Monk", subclass: "", cls2: "", subclass2: "" };
+    const nameOf = (icon: string) => PC_FIGURE_CHOICES.find((f) => f.icon === icon)?.name;
+    // A monk's own figure is the high kick, now called Monk (man); the woman is the same kick with a ponytail.
+    expect(classFigureOf(monk)).toBe("delapouite_high-kick");
+    expect(nameOf("delapouite_high-kick")).toBe("Monk (man)");
+    expect(nameOf("delapouite_high-kick-woman")).toBe("Monk (woman)");
+    expect(NPC_ICONS["delapouite_high-kick-woman"].path.startsWith(NPC_ICONS["delapouite_high-kick"].path)).toBe(true);
+    // The picker, as the Party list builds it: their class's figure first, then every other one.
+    const picker = await source("src/client/ui/PartySection.tsx");
+    expect(picker).toContain("<option value=\"\">Their class's: {nameOf(classFigure)}</option>");
+    expect(picker).toContain("{PC_FIGURE_CHOICES.filter((f) => f.icon !== classFigure).map((f) => (");
+    const others = (ch: Character) => PC_FIGURE_CHOICES.filter((f) => f.icon !== classFigureOf(ch)).map((f) => f.name);
+    expect(others(monk)).toContain("Monk (woman)");
+    expect(others(monk)).not.toContain("Monk (man)");
+    expect(others(c)).toEqual(expect.arrayContaining(["Monk (man)", "Monk (woman)"]));
+    // Chosen, a character is drawn with it (whatever their class), as a new token picture.
+    const woman: Character = { ...monk, figure: "delapouite_high-kick-woman" };
+    expect(figureOf(woman)).toBe("delapouite_high-kick-woman");
+    expect(classFigureOf(woman)).toBe("delapouite_high-kick");
+    expect(figureOf({ ...c, figure: "delapouite_high-kick" })).toBe("delapouite_high-kick");
+    expect(characterAssetName(woman)).not.toBe(characterAssetName(monk));
   });
 
   it("uploads their figure under a name for what it's drawn from, so a changed sheet gets a new one", () => {
@@ -651,10 +678,27 @@ describe("in Tabletop", () => {
   });
 
   it("is in What's new and has a section of its own, which Room settings links to", async () => {
-    expect(GUIDE[0].parts[41].title).toBe("The party's own tokens, cards and rolls, from their character sheets (28 October 2026)");
+    expect(GUIDE[0].parts[42].title).toBe("The party's own tokens, cards and rolls, from their character sheets (28 October 2026)");
     expect(GUIDE[0].intro).toContain("The latest updates came out on 30 November 2026.");
     const section = GUIDE.find((s) => s.id === "character-sheets")!;
     expect(section.parts.map((p) => p.title)).toEqual(["Place your character", "A character's card", "A long rest, and a new day (GM)", "Initiative from the sheet", "Set up the character sheets (GM)", "A character's figure, or a picture of your own (GM)", "A character's dice"]);
     expect(await source("src/client/ui/CharacterSheetsSettings.tsx")).toContain('href="/guide#character-sheets"');
+  });
+
+  it("leads What's new with the monk woman, under the names the figure list gives", () => {
+    const top = GUIDE[0].parts[0];
+    expect(top.title).toBe("GM: a monk woman for the party's tokens (30 November 2026)");
+    const words = [...top.steps, ...top.notes].join("\n");
+    for (const name of ["Monk (woman)", "Monk (man)"]) {
+      expect(words).toContain(`**${name}**`);
+      expect(PC_FIGURE_CHOICES.map((f) => f.name)).toContain(name);
+    }
+    expect(words).toContain("See **A character's figure, or a picture of your own (GM)** in **Character sheets**.");
+    const figure = GUIDE.find((s) => s.id === "character-sheets")!.parts.find((p) => p.title === "A character's figure, or a picture of your own (GM)")!;
+    expect(figure.steps.join(" ")).toContain("a swordwoman, a monk woman, a fencer");
+    // CC BY: the figures' authors, and what was changed.
+    const credits = JSON.stringify(GUIDE.flatMap((s) => s.parts).find((p) => p.title === "Where the pictures come from"));
+    for (const who of ["Cathelineau", "DarkZaitzev", "Lorc", "Delapouite"]) expect(credits).toContain(who);
+    expect(credits).toContain("the monk woman is Delapouite's high kick with a ponytail");
   });
 });
