@@ -1,7 +1,9 @@
-// Dice expressions: "d20", "2d6+3", "4d6dl1", "2d20kh1", "d%", "4dF", "1d8+1d6-2".
-// Rolled on the server so nobody can fudge a result from their browser.
+// Dice expressions: "d20", "2d6+3", "4d6dl1", "2d20kh1", "d%", "4dF", "1d8+1d6-2", and a roll made
+// twice by the group's handbook: "adv 2d10+3" (advantage: the higher total of two goes of 2d10+3)
+// and "dis 2d10+3" (disadvantage: the lower), "2d10+3 adv" too. Rolled on the server so nobody can
+// fudge a result from their browser.
 
-import type { DieRoll, RollResult, RollTerm } from "./types";
+import type { DieRoll, RollOnce, RollResult, RollTerm, RollTwice } from "./types";
 
 /** Returns a uniformly random integer in [0, maxExclusive). */
 export type Rng = (maxExclusive: number) => number;
@@ -82,8 +84,52 @@ function notation(t: DiceSpec): string {
   return `${t.count}d${sides}${t.mod ? `${t.mod}${t.modN}` : ""}`;
 }
 
+/** Which total a roll made twice keeps: advantage the higher, disadvantage the lower. */
+export type Keep = RollTwice["keep"];
+
+/** How a roll made twice is written: "adv 2d10+3", "dis 1d6". */
+export const KEEP_WORD: Record<Keep, string> = { higher: "adv", lower: "dis" };
+
+// "adv", "advantage", "dis", "disadv", "disadvantage": before the roll (with a space or a colon), or after it.
+const TWICE_BEFORE = /^\s*(adv(?:antage)?|dis(?:adv(?:antage)?)?)(?:\s*:\s*|\s+)(\S[\s\S]*)$/i;
+const TWICE_AFTER = /^([\s\S]*\S)\s+(adv(?:antage)?|dis(?:adv(?:antage)?)?)\s*$/i;
+
+/**
+ * A roll to make twice: "adv 2d10+3", "advantage: 2d10+3" or "2d10+3 adv" (advantage, the higher
+ * total kept), "dis ..." or "disadvantage ..." (the lower). The roll itself and which total is kept;
+ * null for any other roll.
+ */
+export function twiceOf(input: string): { expr: string; keep: Keep } | null {
+  const before = TWICE_BEFORE.exec(input);
+  const after = before ? null : TWICE_AFTER.exec(input);
+  const word = before?.[1] ?? after?.[2];
+  const expr = before?.[2] ?? after?.[1];
+  if (!word || !expr) return null;
+  return { expr, keep: word.toLowerCase().startsWith("adv") ? "higher" : "lower" };
+}
+
+/** A roll made twice, written as it's typed: "adv 2d10+3". */
+export function twiceExpr(keep: Keep, expr: string): string {
+  return `${KEEP_WORD[keep]} ${expr}`;
+}
+
 export function rollDice(input: string, rng: Rng): RollResult {
-  const specs = parseDice(input);
+  const twice = twiceOf(input);
+  if (!twice) return rollOnce(parseDice(input), rng);
+  // The handbook's advantage: the whole roll made twice, and the better total kept (not the best
+  // dice of both: "4d10kh2" would be stronger). Ties keep the first. A crit is read off the kept go.
+  const specs = parseDice(twice.expr);
+  const dice = specs.reduce((n, s) => n + (s.kind === "dice" ? s.count : 0), 0);
+  if (dice > MAX_DICE_TOTAL / 2) throw new DiceError(`At most ${MAX_DICE_TOTAL / 2} dice in a roll made twice`);
+  const a = rollOnce(specs, rng);
+  const b = rollOnce(specs, rng);
+  const kept: 0 | 1 = (twice.keep === "higher" ? b.total > a.total : b.total < a.total) ? 1 : 0;
+  const keptGo = kept ? b : a;
+  const go = (r: RollResult): RollOnce => ({ total: r.total, terms: r.terms });
+  return { expr: twiceExpr(twice.keep, a.expr), total: keptGo.total, terms: keptGo.terms, twice: { keep: twice.keep, rolls: [go(a), go(b)], kept } };
+}
+
+function rollOnce(specs: (DiceSpec | NumSpec)[], rng: Rng): RollResult {
   const terms: RollTerm[] = [];
   let total = 0;
   for (const s of specs) {

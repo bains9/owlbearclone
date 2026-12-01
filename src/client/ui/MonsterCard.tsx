@@ -2,12 +2,15 @@
 // damage and healing, AC, initiative, and attacks as one-tap rolls, the same as a character's card.
 // Attacks roll two d10 to hit: both tens is a critical hit, and its damage button then rolls the crit's
 // damage until it's rolled. Rolls go in the chat in the GM's dice, or tick Hidden for only the GM to see.
+// Adv or Dis over the attacks makes the card's next roll, to hit or damage, one made twice (advantage
+// the higher total of two goes, disadvantage the lower), as on a character's card.
 import { useState } from "preact/hooks";
 import { ChevronDown, ChevronUp, Dices, EyeOff, Pencil, Plus, X } from "lucide-preact";
 import { INITIATIVE_DIE, TO_HIT_DIE, attackLabel, withModifier } from "../../shared/characters";
 import { attackDamage, changedHp, creatureKey, creatureName, draftOf, isBlank, statsFromDraft, type StatsDraft, type TokenStats } from "../../shared/tokenStats";
+import type { Keep } from "../../shared/dice";
 import type { TokenItem } from "../../shared/types";
-import { critPending, useCardFolded } from "./CharacterCard";
+import { TwicePick, TwiceTag, cardRoll, critPending, twiceWords, useCardFolded } from "./CharacterCard";
 import { cx, useRoom, useRoomState } from "./common";
 
 const HIDDEN_ROLLS = "tabletop-monster-rolls-hidden";
@@ -160,6 +163,9 @@ export function MonsterCard(props: { token: TokenItem }) {
   const [folded, setFolded] = useCardFolded();
   const [amount, setAmount] = useState("");
   const [hidden, setHiddenState] = useState(loadHidden);
+  // Adv or Dis for this token's next attack roll (the card stays up when another token is picked).
+  const [twiceFor, setTwiceFor] = useState<{ id: string; keep: Keep } | null>(null);
+  const twice = twiceFor?.id === t.id ? twiceFor.keep : null;
   if (editing || !stats) return <StatsForm key={t.id} token={t} who={who} stats={stats} />;
 
   const setHidden = (on: boolean) => {
@@ -167,6 +173,11 @@ export function MonsterCard(props: { token: TokenItem }) {
     saveHidden(on);
   };
   const roll = (expr: string, label: string) => room.roll(expr, { label, ...(hidden ? { private: true } : {}) });
+  /** An attack roll from the card: made twice with Adv or Dis pressed, which then lets go. */
+  const attackRoll = (expr: string, label: string) => {
+    roll(cardRoll(expr, twice), label);
+    setTwiceFor(null);
+  };
   const share = stats.maxHp ? Math.max(0, Math.min(1, stats.hp / stats.maxHp)) : null;
   const change = (sign: 1 | -1) => {
     const n = Math.abs(Math.trunc(Number(amount)));
@@ -236,6 +247,7 @@ export function MonsterCard(props: { token: TokenItem }) {
           <EyeOff size={13} /> Hidden
         </label>
       </div>
+      {!folded && stats.attacks.length > 0 && <TwicePick keep={twice} onChange={(keep) => setTwiceFor(keep ? { id: t.id, keep } : null)} />}
       {!folded && stats.attacks.length > 0 && (
         <ul class="character-attacks">
           {stats.attacks.map((a, i) => {
@@ -245,15 +257,21 @@ export function MonsterCard(props: { token: TokenItem }) {
             return (
               <li key={`${i}:${a.name}`}>
                 <span class="character-weapon">{a.name}</span>
-                <button class="btn btn-sm" title={`Roll ${hit} to hit (a natural 20 is a critical hit, a natural 2 a critical failure)`} onClick={() => roll(hit, attackLabel(who, a.name, "to hit"))}>
-                  <Dices size={13} /> {hit}
+                <button
+                  class={cx("btn btn-sm", twice && "twice")}
+                  title={`Roll ${hit} to hit${twiceWords(twice)} (a natural 20 is a critical hit, a natural 2 a critical failure)`}
+                  onClick={() => attackRoll(hit, attackLabel(who, a.name, "to hit"))}
+                >
+                  <Dices size={13} /> <TwiceTag keep={twice} />
+                  {hit}
                 </button>
                 {dmg && (
                   <button
-                    class={cx("btn btn-sm", crit && "crit")}
-                    title={crit ? `Critical hit: the most its dice can roll, added. Roll ${dmg} damage` : `Roll ${dmg} damage`}
-                    onClick={() => roll(dmg, attackLabel(who, a.name, crit ? "crit damage" : "damage"))}
+                    class={cx("btn btn-sm", crit && "crit", twice && "twice")}
+                    title={crit ? `Critical hit: the most its dice can roll, added. Roll ${dmg} damage${twiceWords(twice)}` : `Roll ${dmg} damage${twiceWords(twice)}`}
+                    onClick={() => attackRoll(dmg, attackLabel(who, a.name, crit ? "crit damage" : "damage"))}
                   >
+                    <TwiceTag keep={twice} />
                     {crit ? `Crit ${dmg}` : dmg}
                   </button>
                 )}

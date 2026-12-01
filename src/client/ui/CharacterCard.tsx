@@ -6,6 +6,9 @@
 // to hit with an attack (a critical hit), its damage button rolls the crit's damage until you roll it.
 // A rogue's card has a Sneak attack box: ticked, the next damage roll adds the sheet's sneak attack
 // dice for that weapon (fewer when it's ranged or thrown, as the sheet has them), then unticks.
+// Adv or Dis over the attacks makes the card's next roll, to hit or damage, one made twice by the
+// handbook (advantage the higher total of two goes, disadvantage the lower), then it's back to normal;
+// a natural 20 on the go kept is still a critical hit.
 // A caster's card lists their spells, with what they've prayed for today: one the map can show is
 // cast from their token with the Spells tool, any other from the card itself, as a line in the chat.
 // After a fight their player or the GM can take a Combat rest from the card: the dice their sheet
@@ -14,6 +17,7 @@
 
 import { useState } from "preact/hooks";
 import { BedDouble, ChevronDown, ChevronUp, Dices, ExternalLink } from "lucide-preact";
+import { twiceExpr, type Keep } from "../../shared/dice";
 import {
   DAMAGE_ROLLS,
   INITIATIVE_DIE,
@@ -51,6 +55,50 @@ export function critPending(messages: readonly ChatMessage[], userId: string | u
     if (damage.includes(m.text)) return false;
   }
   return false;
+}
+
+/** What a roll from a card is, with Adv or Dis pressed: "adv 2d10+3"; without, the roll itself. */
+export function cardRoll(expr: string, keep: Keep | null): string {
+  return keep ? twiceExpr(keep, expr) : expr;
+}
+
+/** A card's Adv or Dis for its next roll, as a word on its roll buttons. */
+export function TwiceTag(props: { keep: Keep | null }) {
+  return props.keep ? <span class="twice-tag">{props.keep === "higher" ? "adv" : "dis"}</span> : null;
+}
+
+/** Said of a card's roll made twice, in its button's tooltip. */
+export function twiceWords(keep: Keep | null): string {
+  return keep === "higher" ? " twice, keeping the higher total (advantage)" : keep === "lower" ? " twice, keeping the lower total (disadvantage)" : "";
+}
+
+/**
+ * Adv and Dis for a card's next roll (to hit or damage): pressed, it's made twice by the handbook,
+ * the higher total kept (advantage) or the lower (disadvantage), then it's back to normal. Pressing
+ * it again lets it go.
+ */
+export function TwicePick(props: { keep: Keep | null; onChange: (keep: Keep | null) => void }) {
+  return (
+    <div class="card-twice" role="group" aria-label="The card's next roll">
+      <span class="small muted">Next roll</span>
+      {(["higher", "lower"] as const).map((k) => (
+        <button
+          key={k}
+          type="button"
+          class={cx("twice-pick", props.keep === k && "on")}
+          aria-pressed={props.keep === k}
+          title={
+            k === "higher"
+              ? "Advantage: the card's next roll (to hit or damage) is made twice and the higher total kept, then it's back to normal"
+              : "Disadvantage: the card's next roll (to hit or damage) is made twice and the lower total kept, then it's back to normal"
+          }
+          onClick={() => props.onChange(props.keep === k ? null : k)}
+        >
+          {k === "higher" ? "Adv" : "Dis"}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 /**
@@ -286,6 +334,14 @@ export function CharacterCard(props: { c: Character; tokenId?: string | null }) 
   // Ticked for this character only (the card stays up when another token is picked).
   const [sneakFor, setSneakFor] = useState<string | null>(null);
   const sneak = sneakFor === c.id;
+  // Adv or Dis for this character's next roll from the card, the same way.
+  const [twiceFor, setTwiceFor] = useState<{ id: string; keep: Keep } | null>(null);
+  const twice = twiceFor?.id === c.id ? twiceFor.keep : null;
+  /** An attack roll from the card: made twice with Adv or Dis pressed, which then lets go. */
+  const attackRoll = (expr: string, label: string) => {
+    roll(cardRoll(expr, twice), label);
+    setTwiceFor(null);
+  };
   const [folded, setFolded] = useCardFolded();
   const more = c.attacks.length > 0 || (c.spells?.length ?? 0) > 0;
   // GM: a long rest for this one character (8 hours, prayers kept): HP by their sheet's own Long
@@ -414,6 +470,7 @@ export function CharacterCard(props: { c: Character; tokenId?: string | null }) 
           Sneak attack
         </label>
       )}
+      {!folded && ways.length > 0 && <TwicePick keep={twice} onChange={(keep) => setTwiceFor(keep ? { id: c.id, keep } : null)} />}
       {!folded && ways.length > 0 && (
         <ul class="character-attacks">
           {ways.map((w, i) => {
@@ -442,18 +499,24 @@ export function CharacterCard(props: { c: Character; tokenId?: string | null }) 
                     STR
                   </button>
                 )}
-                <button class="btn btn-sm" title={`Roll ${hit} to hit (a natural 20 is a critical hit, a natural 2 a critical failure)`} onClick={() => roll(hit, attackLabel(who, w.name, "to hit"))}>
-                  <Dices size={13} /> {hit}
+                <button
+                  class={cx("btn btn-sm", twice && "twice")}
+                  title={`Roll ${hit} to hit${twiceWords(twice)} (a natural 20 is a critical hit, a natural 2 a critical failure)`}
+                  onClick={() => attackRoll(hit, attackLabel(who, w.name, "to hit"))}
+                >
+                  <Dices size={13} /> <TwiceTag keep={twice} />
+                  {hit}
                 </button>
                 {dmg && (
                   <button
-                    class={cx("btn btn-sm", crit && "crit", sneaking && "sneak")}
-                    title={[crit && "Critical hit: the most the weapon's dice can roll, added", sneaking && `Sneak attack: ${w.sneak} added`, `Roll ${dmg} damage`].filter(Boolean).join(". ")}
+                    class={cx("btn btn-sm", crit && "crit", sneaking && "sneak", twice && "twice")}
+                    title={[crit && "Critical hit: the most the weapon's dice can roll, added", sneaking && `Sneak attack: ${w.sneak} added`, `Roll ${dmg} damage${twiceWords(twice)}`].filter(Boolean).join(". ")}
                     onClick={() => {
-                      roll(dmg, attackLabel(who, w.name, kind));
+                      attackRoll(dmg, attackLabel(who, w.name, kind));
                       if (sneaking) setSneakFor(null);
                     }}
                   >
+                    <TwiceTag keep={twice} />
                     {crit ? `Crit ${dmg}` : dmg}
                   </button>
                 )}

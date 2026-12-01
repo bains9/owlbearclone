@@ -1001,7 +1001,7 @@ const SHORTCUTS: [string, string][] = [
   ["Fog polygon: click points", "Enter or click the first point to close, Backspace removes a point"],
   ["Measure tool", "Ruler or spell areas: circle, cone, cube, line (tick Pin to map to keep one)"],
   ["Draw tool, then the T button", "Text note: click where it goes"],
-  ["Chat: /r 2d6+3", "Roll dice (also 4d6dl1, 2d20kh1, d%, 4dF)"],
+  ["Chat: /r 2d6+3", "Roll dice (also adv 2d10+3 for advantage, dis for disadvantage, 4d6dl1, d%, 4dF)"],
   ["Ctrl+V", "Paste an image: a big one starts a new scene (GM), a small one becomes a token; in Build › Select, objects you copied"],
 ];
 

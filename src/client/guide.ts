@@ -16,8 +16,26 @@ export const GUIDE: GuideSection[] = [
     "id": "whats-new",
     "title": "What's new",
     "audience": "everyone",
-    "intro": "What's changed in Tabletop, newest first. The latest updates came out on 29 November 2026. If a Tabletop page shows **Update: Reload** in its top bar, click it to get the newest version.",
+    "intro": "What's changed in Tabletop, newest first. The latest updates came out on 30 November 2026. If a Tabletop page shows **Update: Reload** in its top bar, click it to get the newest version.",
     "parts": [
+      {
+        "title": "Advantage and disadvantage by the handbook (30 November 2026)",
+        "steps": [
+          "**Advantage** and **Disadvantage** in the dice tray now go by the group's handbook, not D&D: your 2d10 and your bonus are rolled twice, and the higher total is kept for advantage, the lower for disadvantage. Until now they rolled two d20s.",
+          "The chat shows both rolls, each with its total. The one not kept is faded and struck through. The big number is the total that counts.",
+          "Beside them, **2d10** rolls 2d10 and your bonus once: the handbook's roll for combat and saves. Roll a save at advantage with **Advantage** and your bonus in the **+0** box.",
+          "Pick dice first and **Advantage** or **Disadvantage** rolls those twice instead, for anything else rolled with advantage, like a ranger's herbs or damage rolled at advantage.",
+          "On a character's or a monster's card, click **Adv** or **Dis** above the attacks, then roll to hit or damage. That one roll is made twice, and the card goes back to normal after it."
+        ],
+        "notes": [
+          "A critical hit counts only on the roll that's kept: both of its d10 show 10. A natural 20 on the struck-out roll counts for nothing, and the damage button turns into **Crit** only for a kept one. At advantage, a critical failure needs both rolls to be double 1.",
+          "It isn't the best two of four d10. 10 and 1, then 6 and 6, keeps the 12: the best pair, as the handbook says.",
+          "Advantage with a bonus, such as +4: click **Advantage** with 4 in the **+0** box. The bonus is added to both rolls, which comes to the same as adding it to the one kept. A penalty, like an attack at disadvantage less the body points lost, is a minus number there.",
+          "Advantage and disadvantage on the same roll: the handbook doesn't say. The GM decides; pick one, or neither.",
+          "Type it too: `/r adv 2d10+3` or `/r dis 1d6`. **To GM** and **Hidden** keep them private as before.",
+          "The dice thrown on the map throw both rolls at once. When they land, the roll not kept fades."
+        ]
+      },
       {
         "title": "GM: a long rest gives HP back too (29 November 2026)",
         "steps": [
@@ -1650,12 +1668,14 @@ export const GUIDE: GuideSection[] = [
           "Click an attack's first button to roll to hit (two d10 with the sheet's to-hit, its DEX bonus and the rest), and its second to roll damage (the weapon's dice with the sheet's damage bonus). The rolls go in the chat for everyone.",
           "A natural 20 to hit (both d10 show 10) is a critical hit: the chat says **Critical hit!**, and that attack's damage button turns into **Crit**, which adds the most the weapon's dice can roll, without the bonuses (a 1d8 weapon adds 8, a 2d6 weapon 12). A natural 2 (both show 1) is a critical failure: the chat says **Critical failure!**.",
           "A rogue: for a hit that's a sneak attack, tick **Sneak attack** on the card before you roll damage. The damage adds a d6 for each rank of their Sneak Attack skill (one fewer with a bow, crossbow or thrown weapon), and the box unticks itself after the roll.",
+          "At advantage or disadvantage: click **Adv** or **Dis** beside **Next roll**, above the attacks, then roll to hit or damage. That roll is made twice, and the higher total kept (the lower for **Dis**). The buttons say **adv** or **dis** while it's on, and the card goes back to normal after the one roll. Click it again to turn it off without rolling.",
           "Click the arrow at the top right to open the character's sheet.",
           "Click the arrow beside it to fold the card to their name, HP, AC, initiative and spell points, and again to open it. Each device remembers which (a phone starts folded)."
         ],
         "notes": [
           "Click **Initiative** on the card to roll it (a d10 with their INT bonus, 10 at most): in the chat, and into the **Initiative** list (their number changes if they're in it already).",
           "The **Crit** button is on the card of whoever rolled the critical hit, until they roll its damage.",
+          "At advantage, a critical hit counts only on the roll that's kept, so **Crit** shows only when that one is a natural 20.",
           "A weapon the sheet gives a thrown to-hit, like a dagger, has a second line for throwing it, with that to-hit.",
           "The sneak attack dice follow their Sneak Attack rank on the sheet, so they go up when it does.",
           "A caster's card lists their **Spells**: click one to cast it from them, and its spell points come off their sheet. See **Spell effects**.",
@@ -1856,6 +1876,7 @@ export const GUIDE: GuideSection[] = [
         ],
         "notes": [
           "Attacks roll as characters' do: two d10 with its bonus. Both tens is a natural 20, a critical hit: the chat says so, and its damage button turns into **Crit**, which adds the most its dice can roll. Both ones is a natural 2, a critical failure.",
+          "**Adv** and **Dis** above its attacks make its next roll, to hit or damage, one made twice, as on a character's card. **Hidden** keeps it to you as before.",
           "Only you see a monster's stats and HP: they're never sent to players' browsers or table displays. Its HP bar on the map is only on your screen, and it goes while you're looking through **Player view**, as the players never see it.",
           "Its rolls go in the chat for everyone, in your dice. Tick **Hidden** on its card for only you to see them; each device remembers.",
           "The first time you fill in a kind of creature, **Every new Goblin starts with these** is ticked (it names the creature), so each new one starts with these stats, unhurt, in every room, however you place it. Untick it if this one's a one-off, like a named NPC using a common picture.",
@@ -2387,7 +2408,7 @@ export const GUIDE: GuideSection[] = [
         "notes": [
           "You can mix dice, such as 1d8 and 2d6 for a smite: up to 100 of one die, and 200 in all.",
           "To put the picked dice back without rolling, click the X beside **Roll** (**Put the picked dice back**).",
-          "The bonus is added once to the whole roll, and to **Advantage** and **Disadvantage**, which roll at once. It isn't added to rolls you type.",
+          "The bonus is added once to the whole roll, to **2d10**, and to each roll of **Advantage** and **Disadvantage**. It isn't added to rolls you type.",
           "Hover over **Roll** to see exactly what it will roll, for example \"Roll 2d6+1d8+5\".",
           "GM: the die at the end of the row with **Hidden** picks the villains' dice your rolls come in: **Obsidian and bone**, **Blood and bone** or **Hellfire**, for every room and device.",
           "The box takes a whole number of up to four digits, with or without a + or - in front. If you type anything else, the app ignores it and rolls with no bonus.",
@@ -2398,10 +2419,17 @@ export const GUIDE: GuideSection[] = [
         "title": "Advantage and disadvantage",
         "steps": [
           "If you have a bonus, type it in the **+0** box.",
-          "Click **Advantage** to roll two d20s and keep the higher one, or click **Disadvantage** to keep the lower one."
+          "Click **Advantage**: your 2d10 and bonus are rolled twice, and the higher total is kept. Or click **Disadvantage** to keep the lower total.",
+          "To roll other dice with advantage, pick them first (for example **d6** for a ranger's herbs), then click **Advantage** or **Disadvantage**. Those dice are rolled twice instead of 2d10."
         ],
         "notes": [
-          "The d20 that didn't count is shown faded and crossed out."
+          "This is the group's handbook's advantage: the better of two whole rolls, not D&D's two d20s, and not the best two of four d10.",
+          "The chat shows both rolls with their totals. The one not kept is faded and struck through, and doesn't count.",
+          "A critical hit or failure counts only on the roll that's kept.",
+          "Advantage with a bonus, such as +4: type 4 in the **+0** box. The bonus goes on both rolls, which comes to the same as adding it to the one kept.",
+          "The handbook doesn't say what happens when a roll has both advantage and disadvantage. The GM decides.",
+          "For a plain save or combat roll, **2d10** rolls 2d10 and your bonus once.",
+          "Hover over **Advantage** or **Disadvantage** to see exactly what it will roll."
         ]
       },
       {
@@ -2425,7 +2453,7 @@ export const GUIDE: GuideSection[] = [
         "title": "Private rolls",
         "steps": [
           "Tick **To GM** in the dice tray. If you're the GM, this box is called **Hidden** instead.",
-          "Make your roll as usual: **Roll**, **Advantage**, **Disadvantage**, or a roll you type.",
+          "Make your roll as usual: **Roll**, **2d10**, **Advantage**, **Disadvantage**, or a roll you type.",
           "When you want everyone to see your rolls again, untick the box."
         ],
         "notes": [
@@ -2456,7 +2484,8 @@ export const GUIDE: GuideSection[] = [
           "`d20`: one twenty-sided die. For a single die, you can leave out the number in front.",
           "`2d6+3`: two six-sided dice plus 3. You can join up to 20 parts with + and -, for example `1d8+1d6-2`.",
           "`4d6dl1`: roll four d6 and drop the lowest one. `dh` drops the highest instead. A plain `d` means `dl`, so `4d6d1` is the same as `4d6dl1`.",
-          "`2d20kh1`: roll two d20 and keep the highest one (advantage). `kl` keeps the lowest (disadvantage). A plain `k` means `kh`.",
+          "`adv 2d10+3`: roll 2d10+3 twice and keep the higher total (the handbook's advantage). `dis 2d10+3` keeps the lower total (disadvantage). It works with any roll, such as `adv 1d6`, and after it too: `2d10+3 adv`.",
+          "`2d20kh1`: roll two d20 and keep the highest one. `kl` keeps the lowest. A plain `k` means `kh`. This keeps single dice, so `4d10kh2` is not the handbook's advantage: use `adv`.",
           "If you leave out the number after `kh`, `kl`, `dh` or `dl`, the app uses 1. So `2d20kh` is the same as `2d20kh1`.",
           "You can't keep or drop more dice than you roll. For example, `2d20kh3` gives \"Can't keep or drop 3 of 2 dice\".",
           "`d%`: a percentile die, the same as `d100`.",
@@ -2472,6 +2501,7 @@ export const GUIDE: GuideSection[] = [
           "The big number is the total. Next to it is the roll as the app read it, for example 1d20+5.",
           "Below the total, each die is shown in its shape (a d4 a triangle, a d6 a square, a d8 a diamond, a d10 a kite, a d12 a pentagon, a d20 a gem). A die that rolled its highest face is edged in green, and a 1 in red. Dice in a character's own set, or the GM's, keep their paint and get a green or red ring instead (see **A character's dice** in **Character sheets**).",
           "Dropped dice, and dice that weren't kept, are faded and crossed out. They don't count toward the total.",
+          "A roll made twice (advantage or disadvantage) shows both rolls, each with its total. The one not kept is faded, struck through and marked **not kept**.",
           "Hover over a die to see which part of the roll it belongs to, for example 4d6dl1."
         ]
       },

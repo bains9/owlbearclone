@@ -3,6 +3,7 @@
 // roller's colour (the one beside their name), so whose roll it is shows at a glance. The highest and
 // lowest rolls still stand out. Looks only: every set rolls exactly as any other.
 
+import { twiceOf } from "../../shared/dice";
 import { PLAIN_DICE, diceClass, messageDice } from "../../shared/diceSets";
 import type { ChatMessage, RollResult } from "../../shared/types";
 
@@ -77,4 +78,10 @@ export function totalOutline(roll: Pick<RollResult, "terms">, handbookCrit: "hit
     }
   }
   return high && low ? "both" : high ? "hit" : low ? "fail" : null;
+}
+
+/** How a roll's expression reads in the chat: "2d10+3", or for one made twice "2d10+3 at advantage". */
+export function rollWords(r: Pick<RollResult, "expr" | "twice">): string {
+  if (!r.twice) return r.expr;
+  return `${twiceOf(r.expr)?.expr ?? r.expr} at ${r.twice.keep === "higher" ? "advantage" : "disadvantage"}`;
 }

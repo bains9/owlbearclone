@@ -515,10 +515,31 @@ export type RollTerm =
     }
   | { kind: "num"; sign: 1 | -1; value: number };
 
+/** One go of a roll made twice: its total and its dice. */
+export interface RollOnce {
+  total: number;
+  terms: RollTerm[];
+}
+
+/**
+ * A roll made twice, by the group's handbook: advantage keeps the higher total of the two,
+ * disadvantage the lower. Both goes, in the order rolled, and which of them was kept.
+ */
+export interface RollTwice {
+  keep: "higher" | "lower";
+  rolls: [RollOnce, RollOnce];
+  kept: 0 | 1;
+}
+
 export interface RollResult {
   expr: string;
   total: number;
   terms: RollTerm[];
+  /**
+   * Made twice ("adv 2d10+3"): both goes. The roll's own total and terms are the kept go's, so
+   * whatever reads them (a critical hit to hit, the total's outline, initiative) reads that one.
+   */
+  twice?: RollTwice;
 }
 
 export interface ChatMessage {

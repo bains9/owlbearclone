@@ -5,7 +5,8 @@
 // (shared/diceSets.ts), Classic in the roller's colour. The library (@3d-dice/dice-box-threejs, MIT:
 // three.js and cannon-es) loads the first time dice are thrown, so rooms open no slower. Each device
 // can turn them off (This device, under Change your name or colour); one set to reduce motion starts
-// with them off.
+// with them off. A roll made twice (advantage, disadvantage) throws both goes at once; the go not
+// kept fades once they land.
 import { messageDice, type DiceSetId } from "../shared/diceSets";
 import type { ChatMessage, RollResult } from "../shared/types";
 
@@ -20,32 +21,53 @@ export const LINGER_MS = 30_000;
 /**
  * The library's notation for a roll, landing on its results: "2d10+1d6@9,9,4". Each die of a
  * kind it has (d2, d3, d4, d6, d8, d10, d12, d20, d100 as a tens and a units die, Fudge), the
- * dropped ones too; null when there's none to throw.
+ * dropped ones too, and both goes of a roll made twice; null when there's none to throw.
  */
-export function throwNotation(roll: Pick<RollResult, "terms">): string | null {
-  const dice: { type: string; value: number }[] = [];
-  for (const t of roll.terms) {
-    if (t.kind !== "dice") continue;
-    for (const d of t.rolls) {
-      if (t.sides === "F") dice.push({ type: "df", value: d.v });
-      else if (t.sides === 100) {
-        // The tens die reads 00 to 90 (00 for 0 or 100), the units die 0 to 9 (0 for 10): 00 and 0 is 100.
-        const units = d.v % 10;
-        const tens = d.v - units;
-        dice.push({ type: "d100", value: tens === 0 ? 100 : tens }, { type: "d10", value: units === 0 ? 10 : units });
-      } else if ([2, 3, 4, 6, 8, 10, 12, 20].includes(t.sides)) dice.push({ type: `d${t.sides}`, value: d.v });
-    }
-  }
-  const thrown = dice.slice(0, MAX_THROWN);
-  if (!thrown.length) return null;
+export function throwNotation(roll: Pick<RollResult, "terms" | "twice">): string | null {
+  return thrown(roll).notation;
+}
+
+/**
+ * For a roll made twice (advantage, disadvantage), which of the thrown dice are the go not kept
+ * (counting as throwNotation lays them out: both goes are thrown, in the order rolled): they fade
+ * once the dice land. None for any other roll.
+ */
+export function notKeptDice(roll: Pick<RollResult, "terms" | "twice">): number[] {
+  return thrown(roll).notKept;
+}
+
+function thrown(roll: Pick<RollResult, "terms" | "twice">): { notation: string | null; notKept: number[] } {
+  const dice: { type: string; value: number; notKept: boolean }[] = [];
+  const goes = roll.twice ? roll.twice.rolls.map((go, k) => ({ terms: go.terms, notKept: k !== roll.twice?.kept })) : [{ terms: roll.terms, notKept: false }];
+  for (const go of goes) throwTerms(go.terms, go.notKept, dice);
+  const out = dice.slice(0, MAX_THROWN);
+  const notKept = out.flatMap((d, i) => (d.notKept ? [i] : []));
+  if (!out.length) return { notation: null, notKept };
   // Runs of the same kind, in order: the results go to the dice in that order.
   const groups: { type: string; n: number }[] = [];
-  for (const d of thrown) {
+  for (const d of out) {
     const last = groups.at(-1);
     if (last?.type === d.type) last.n++;
     else groups.push({ type: d.type, n: 1 });
   }
-  return `${groups.map((g) => `${g.n}${g.type}`).join("+")}@${thrown.map((d) => d.value).join(",")}`;
+  return { notation: `${groups.map((g) => `${g.n}${g.type}`).join("+")}@${out.map((d) => d.value).join(",")}`, notKept };
+}
+
+function throwTerms(terms: RollResult["terms"], notKept: boolean, dice: { type: string; value: number; notKept: boolean }[]): void {
+  const push = (type: string, value: number) => dice.push({ type, value, notKept });
+  for (const t of terms) {
+    if (t.kind !== "dice") continue;
+    for (const d of t.rolls) {
+      if (t.sides === "F") push("df", d.v);
+      else if (t.sides === 100) {
+        // The tens die reads 00 to 90 (00 for 0 or 100), the units die 0 to 9 (0 for 10): 00 and 0 is 100.
+        const units = d.v % 10;
+        const tens = d.v - units;
+        push("d100", tens === 0 ? 100 : tens);
+        push("d10", units === 0 ? 10 : units);
+      } else if ([2, 3, 4, 6, 8, 10, 12, 20].includes(t.sides)) push(`d${t.sides}`, d.v);
+    }
+  }
 }
 
 export interface DiceTheme {
@@ -105,13 +127,62 @@ export function saveDice3d(on: boolean): void {
   }
 }
 
-/** What the library's box does for us (its own types aren't published). */
+/** A thrown die's paint (a three.js material), shared by every die like it until one gets its own. */
+interface DieMaterial {
+  clone(): DieMaterial;
+  transparent: boolean;
+  opacity: number;
+}
+
+/**
+ * What the library's box does for us (its own types aren't published). The dice it threw last, in
+ * the notation's order, and what draws them, are its own: used only to fade a go not kept.
+ */
 interface Box {
   initialize(): Promise<void>;
   updateConfig(c: Record<string, unknown>): Promise<void>;
   setDimensions(): void;
   roll(notation: string): Promise<unknown>;
   clearDice(): void;
+  diceList?: { material: DieMaterial | DieMaterial[] }[];
+  renderer?: { render(scene: unknown, camera: unknown): void };
+  scene?: unknown;
+  camera?: unknown;
+}
+
+/** A go not kept fades to this much of its paint, over this long (ms), once the dice land. */
+export const NOT_KEPT_OPACITY = 0.25;
+const FADE_MS = 450;
+
+/** Fades the dice at these places among those thrown (a go not kept), while `still()` holds. */
+async function fadeDice(b: Box, which: number[], still: () => boolean): Promise<void> {
+  const fading: { m: DieMaterial; from: number }[] = [];
+  for (const i of which) {
+    const die = b.diceList?.[i];
+    if (!die) continue;
+    // Its own paint, so the dice like it that were kept keep theirs.
+    const own = (Array.isArray(die.material) ? die.material : [die.material]).map((m) => {
+      const c = m.clone();
+      c.transparent = true;
+      fading.push({ m: c, from: c.opacity });
+      return c;
+    });
+    die.material = Array.isArray(die.material) ? own : own[0];
+  }
+  const { renderer, scene, camera } = b;
+  if (!fading.length || !renderer) return;
+  const start = performance.now();
+  await new Promise<void>((resolve) => {
+    const step = (now: number) => {
+      if (!still()) return resolve();
+      const k = Math.min(1, (now - start) / FADE_MS);
+      for (const f of fading) f.m.opacity = f.from * (1 - k * (1 - NOT_KEPT_OPACITY));
+      renderer.render(scene, camera);
+      if (k < 1) requestAnimationFrame(step);
+      else resolve();
+    };
+    requestAnimationFrame(step);
+  });
 }
 
 let box: Promise<Box> | null = null;
@@ -173,6 +244,9 @@ export async function throwDice(el: HTMLElement, m: Pick<ChatMessage, "roll" | "
     el.classList.add("showing");
     b.setDimensions();
     await b.roll(notation);
+    if (mine !== throwing) return;
+    const notKept = notKeptDice(m.roll);
+    if (notKept.length) await fadeDice(b, notKept, () => mine === throwing);
     if (mine !== throwing) return;
     await linger(el);
     if (mine !== throwing) return;

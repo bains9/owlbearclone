@@ -1274,6 +1274,45 @@ button:disabled {
 .str-match:disabled {
   cursor: default;
 }
+/* Adv and Dis for a card's next roll (CharacterCard.tsx TwicePick), and the word on its roll buttons
+   while one is pressed. */
+.card-twice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.twice-pick {
+  flex: none;
+  min-width: 40px;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.twice-pick:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.twice-pick.on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.character-attacks .btn.twice {
+  border-color: var(--accent);
+}
+.twice-tag {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
 
 .selbar {
   position: absolute;
@@ -2292,6 +2331,41 @@ button:disabled {
 .die.dropped {
   opacity: 0.4;
   text-decoration: line-through;
+}
+/* A roll made twice (advantage, disadvantage): each go on its own line with its total; the one not
+   kept faded and struck through, a line across its dice. */
+.roll-go-dice {
+  position: relative;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.roll-go-total {
+  min-width: 26px;
+  font-weight: 800;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.roll-go.not-kept .roll-go-dice {
+  opacity: 0.45;
+}
+.roll-go.not-kept .roll-go-total {
+  text-decoration: line-through;
+}
+.roll-go.not-kept .roll-go-dice::after {
+  content: "";
+  position: absolute;
+  left: -2px;
+  right: -2px;
+  top: 50%;
+  border-top: 2px solid var(--text, #fff);
+  pointer-events: none;
+}
+.roll-go-note {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted);
 }
 /* Classic dice in their roller's colour (diceLook.ts): the colour beside their name, round each and tinting it. */
 .roll-dice:not(.dice-painted) .die:not(.die-shaped) {

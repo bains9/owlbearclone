@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Dices, EyeOff, Send, UserPen, X } from "lucide-preact";
-import { critOf } from "../../shared/characters";
+import { TO_HIT_DIE, critOf } from "../../shared/characters";
 import { GM_DICE, GM_SETS, diceClass, diceSet, rollingSet, type DiceSetId } from "../../shared/diceSets";
 import { loadGmDice, setGmDice } from "../gmDice";
 import type { ChatMessage, RollTerm } from "../../shared/types";
@@ -9,9 +9,9 @@ import { toGmOf, whisperOf } from "../../shared/chat";
 import { cx, useRoom, useRoomState } from "./common";
 import { ProfileDialog } from "./RoomPage";
 import { VoiceSection } from "./VoicePanel";
-import { canAdd, canDouble, changeDie, doubled, poolExpr, poolSize } from "./dicePool";
+import { canAdd, canDouble, canTwice, changeDie, doubled, poolExpr, poolSize, twiceRoll, twiceTitle } from "./dicePool";
 import type { Pool } from "./dicePool";
-import { dieShape, rollLook, totalOutline } from "./diceLook";
+import { dieShape, rollLook, rollWords, totalOutline } from "./diceLook";
 
 const DICE = [4, 6, 8, 10, 12, 20, 100];
 
@@ -142,7 +142,7 @@ export function ChatPanel() {
       <div class="dice-tray">
         {/* Above the dice, so picking one never moves the button under the pointer. */}
         {poolSize(pool) === 0 ? (
-          <p class="dice-hint">Click dice to pick them, then roll them together.</p>
+          <p class="dice-hint">Click dice to pick them, then roll them together, or twice with Advantage.</p>
         ) : (
           <div class="dice-row dice-pool" role="group" aria-label="Dice to roll">
             {DICE.filter((d) => pool[d]).map((d) => (
@@ -207,19 +207,31 @@ export function ChatPanel() {
           ))}
         </div>
         <div class="dice-row">
-          <button class="die-btn wide" onClick={() => roll("2d20kh1")} title="Roll 2d20, keep the highest">
-            Advantage
+          {/* The handbook's dice: 2d10 for combat and saves; advantage the better total of two goes (disadvantage the worse). */}
+          <button class="die-btn" onClick={() => roll(TO_HIT_DIE)} title={`Roll ${TO_HIT_DIE}${bonus} (the handbook's roll for combat and saves)`}>
+            {TO_HIT_DIE}
           </button>
-          <button class="die-btn wide" onClick={() => roll("2d20kl1")} title="Roll 2d20, keep the lowest">
-            Disadvantage
-          </button>
+          {(["higher", "lower"] as const).map((keep) => (
+            <button
+              key={keep}
+              class="die-btn wide"
+              disabled={!canTwice(pool)}
+              title={twiceTitle(pool, keep, bonus)}
+              onClick={() => {
+                room.roll(twiceRoll(pool, keep, bonus), { private: secret });
+                if (poolSize(pool)) putBack();
+              }}
+            >
+              {keep === "higher" ? "Advantage" : "Disadvantage"}
+            </button>
+          ))}
           <input
             class="mod-input"
             value={modifier}
             placeholder="+0"
             maxLength={5}
             inputMode="numeric"
-            title="Bonus added to Roll, Advantage and Disadvantage"
+            title="Bonus added to Roll and 2d10, and to each go of Advantage and Disadvantage"
             aria-label="Modifier"
             onInput={(e) => setModifier(e.currentTarget.value)}
           />
@@ -375,7 +387,25 @@ export function RollView(props: { message: ChatMessage; compact?: boolean }) {
   const look = rollLook(m);
   // The total outlined as Roll20 outlines a roll: green, red, or blue for both.
   const outline = totalOutline(r, crit);
+  const twice = r.twice;
   let n = 0;
+  // A roll's dice and numbers, each die tumbling in after the last while the roll is new.
+  const terms = (list: RollTerm[]) =>
+    list.map((t, i) => (
+      <span key={i} class="term">
+        {i > 0 && <span class="op">{t.sign < 0 ? "−" : "+"}</span>}
+        {i === 0 && t.sign < 0 && <span class="op">−</span>}
+        {t.kind === "num" ? (
+          <span class="num">{t.value}</span>
+        ) : (
+          t.rolls.map((d, j) => (
+            <DieView key={j} sides={t.sides} cls={dieClass(t, d.v, d.dropped)} title={t.notation} delay={look.fresh ? `${n++ * 70}ms` : undefined}>
+              {t.sides === "F" ? (d.v > 0 ? "+" : d.v < 0 ? "−" : "0") : d.v}
+            </DieView>
+          ))
+        )}
+      </span>
+    ));
   return (
     <div class={cx("roll", props.compact && "compact", look.box)} style={{ "--die-color": m.color } as Record<string, string>}>
       {props.compact && (
@@ -390,30 +420,30 @@ export function RollView(props: { message: ChatMessage; compact?: boolean }) {
         </span>
         <span class="roll-expr">
           {m.text ? `${m.text} · ` : ""}
-          {r.expr}
+          {rollWords(r)}
         </span>
         {crit === "hit" && <span class="roll-crit">Critical hit!</span>}
         {crit === "fail" && <span class="roll-crit fail">Critical failure!</span>}
       </div>
-      {!props.compact && (
-        <div class={cx("roll-dice", look.dice)}>
-          {r.terms.map((t, i) => (
-            <span key={i} class="term">
-              {i > 0 && <span class="op">{t.sign < 0 ? "−" : "+"}</span>}
-              {i === 0 && t.sign < 0 && <span class="op">−</span>}
-              {t.kind === "num" ? (
-                <span class="num">{t.value}</span>
-              ) : (
-                t.rolls.map((d, j) => (
-                  <DieView key={j} sides={t.sides} cls={dieClass(t, d.v, d.dropped)} title={t.notation} delay={look.fresh ? `${n++ * 70}ms` : undefined}>
-                    {t.sides === "F" ? (d.v > 0 ? "+" : d.v < 0 ? "−" : "0") : d.v}
-                  </DieView>
-                ))
-              )}
+      {!props.compact && !twice && <div class={cx("roll-dice", look.dice)}>{terms(r.terms)}</div>}
+      {!props.compact &&
+        twice &&
+        // Made twice: both goes, in the order rolled, each with its total; the one not kept struck through.
+        twice.rolls.map((go, k) => (
+          <div
+            key={k}
+            class={cx("roll-dice", "roll-go", look.dice, k !== twice.kept && "not-kept")}
+            title={k === twice.kept ? "Kept" : `Not kept: ${twice.keep === "higher" ? "advantage keeps the higher total" : "disadvantage keeps the lower total"}`}
+          >
+            <span class="roll-go-dice">
+              <span class="roll-go-total">{go.total}</span>
+              <span class="op">=</span>
+              {terms(go.terms)}
             </span>
-          ))}
-        </div>
-      )}
+            {k !== twice.kept && <span class="roll-go-note">not kept</span>}
+          </div>
+        ))}
     </div>
   );
 }
+
