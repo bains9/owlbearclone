@@ -19,6 +19,22 @@ export const GUIDE: GuideSection[] = [
     "intro": "What's changed in Tabletop, newest first. The latest updates came out on 30 November 2026. If a Tabletop page shows **Update: Reload** in its top bar, click it to get the newest version.",
     "parts": [
       {
+        "title": "Spell effects for the new fourth-level mage spells (30 November 2026)",
+        "steps": [
+          "Every spell that's new in the mage book of 30 November 2026 now has an effect in the **Spells** tool and on a caster's card: the 41 fourth-level spells (Magic Mirror among them) and the cantrip Chill/Heat.",
+          "The ones you can see look the part: Dark Lightning is a bolt of black lightning, Dimension Door a jump, Dispel Illusion a ripple like Dispel Magic's, Fear and Fatigue a fan of dread or weariness from the caster, Tentacles black tentacles writhing up from the ground, Blacksphere a sphere of black force that no one sees into, and Dig a pit.",
+          "On a token: Bands of Ice binds it in ice, Contagion gives it a sickly tint and sores, Watery Form turns it into a puddle, Wraithform makes it see-through, Magic Mantle is a close shell, and Magic Weapon a blade glowing violet. Mystic Record's quill floats beside its caster, writing.",
+          "Invisible Claw's claw can't be seen, but its target shows three slashes each time it strikes.",
+          "Spells with nothing physical to see get a short **sign** on the token they're cast on: an eye for a divination (Detect Scrying, Wizard Sight...), a spiral for a charm or a spell on the mind (Charm Monster, Modify Memory, Confusion...), a shield of runes for a ward (Spell Immunity, Shockward), a star for making or changing things (Craft Potion, Craft Scroll, Duplicate...), a gate for Conjure elemental and a veil for Disguise II."
+        ],
+        "notes": [
+          "A sign is drawn under the fog and the dark, and only those who see its token see it: not a hidden token's, and an unseen token's (Invisibility) only for its owner and the GM.",
+          "Spells on the caster themself (Detect Scrying, Magic Mantle, Wraithform...) need only a click anywhere when cast from their card. Ward, Proof against Teleportation and Turn Elemental are marked round them.",
+          "**GM: Secret** in the Spells bar casts so only you see it. A spell that goes off once plays on your screen alone; one that stays is hidden from players until you show it (**H**).",
+          "Open pages need reloading to show the new looks; Tabletop asks them to."
+        ]
+      },
+      {
         "title": "GM: a monk woman for the party's tokens (30 November 2026)",
         "steps": [
           "Open **Tokens & images**. Beside a character in the **Party**, click the figure button (a standing person) and choose **Monk (woman)**: the monk's high kick, with a long ponytail flying back.",
@@ -1316,13 +1332,13 @@ export const GUIDE: GuideSection[] = [
           "When someone moves a token on the flat map, its figure slides there in 3D.",
           "Spells show too, moving as on the flat map, and as tall as the spell list makes them. Fog Cloud, Darkness and the other spheres are domes as tall as they're wide. Wall of Fog, Stinking Cloud, Acid Rain and the other cubes rise as tall as their side. Moonbeam is a column of light 15 m high, Tiny Hut and the other force domes a glowing dome, and Wall of Water and the other walls stand 3 m high. Entangle, Web and Circle of Flame rise a metre or two, and Grease, Spike Growth, a pit and water lie on the floor.",
           "Spells on tokens stand round their figures. Shield, Mage Armor and the other shells are a bubble over the figure, Faerie Fire glows all the way up it, Heat Metal glows over its body, and Hold Person binds it with rings at three heights. A burning or icy blade is held at its hand, and a swarm of insects buzzes all round it. Treeform stands it as a tree, Mirror Image and Blur stand faint copies of it beside it, and Haste leaves after-images standing where it was a moment ago.",
-          "A spell being cast plays where it goes: a Fireball and the other bursts swell as a sphere where they land, Cloudburst falls as a column of rain 20 m high, and a bolt or ray flies at chest height.",
+          "A spell being cast plays where it goes: a Fireball and the other bursts swell as a sphere where they land, Cloudburst falls as a column of rain 20 m high, a bolt or ray flies at chest height, and a sign rises round its figure as rings of light. Tentacles writhe up to 3 m, Blacksphere is a dome of black force, Mystic Record's quill writes at chest height, and someone in Watery Form lies flat in their puddle.",
           "The day's weather falls on the map: rain slanting with the wind, snow drifting down, mist over the far end of the map in heavy weather or under an overcast sky, and now and then lightning in a storm (heavy rain with a strong wind).",
           "Where the weather reaches the map, it sits in a landscape: a sky in the day's weather, the map's ground running on to the horizon, and ranges of hills or mountains round it, by the scene's **Weather region**: jagged snow-capped peaks for Mountains, white rolling hills for Tundra, flat-topped mesas for a desert, the sea on one side for Coast, green hills elsewhere. A cold day puts snow on the tops; rain and snow fade the far ranges, and a storm hides them. Indoors, underground and in a cave there's none."
         ],
         "notes": [
           "Players never see more in 3D than on the flat map. Walls stand only where you've seen: under the fog, or in darkness the party hasn't explored, there's nothing to give a room's shape away. Walls in places explored earlier are darker.",
-          "Spell areas and the spells on tokens under the fog, or in the dark, are hidden as on the flat map, the sides of a dome or a column too. A spell being cast shows over the fog, as it does on the flat map.",
+          "Spell areas and the spells on tokens under the fog, or in the dark, are hidden as on the flat map, the sides of a dome or a column too. A spell being cast shows over the fog, as it does on the flat map, but for a sign (a divination's eye, a charm's spiral), which the fog and the dark hide.",
           "A pit doesn't go down into the floor in 3D: it's drawn on it, as on the flat map. No spell stands taller than 20 m, so a huge cloud is a low dome rather than a sky-high one.",
           "A token or a built map's object under the fog doesn't stand up for players either, and a building's roof shows to a player only once they've seen the building, from inside or out. The GM sees everything, with the fog and the dark dimmed, as on the flat map, and roofs half see-through.",
           "On a map that's just a picture, what's found is a good guess, not the map maker's word: a green flag can stand up as a bush, and a pale tree on snow can be missed. Houses stay flat. For exact trees and buildings, build them with the Build tool, or bring the map in from Dungeon or with its Dungeondraft project file.",
@@ -2241,7 +2257,7 @@ export const GUIDE: GuideSection[] = [
     "id": "spells",
     "title": "Spell effects",
     "audience": "everyone",
-    "intro": "The **Spells** tool shows a spell on the map for everyone in the room. Most go off once: a fan of frost, darts of force, rain, lightning from the sky. Some stay until they're ended: fog, darkness, light, plants, a pit, a bridge; others go on a token: a glowing outline, a shell, flames along a blade, wings. Nothing is rolled: the dice and the GM decide what a spell does.",
+    "intro": "The **Spells** tool shows a spell on the map for everyone in the room. Most go off once: a fan of frost, darts of force, rain, lightning from the sky. Some stay until they're ended: fog, darkness, light, plants, a pit, a bridge; others go on a token: a glowing outline, a shell, flames along a blade, wings. A spell with nothing physical to see (a divination, a charm, a ward) shows a short sign. Nothing is rolled: the dice and the GM decide what a spell does.",
     "parts": [
       {
         "title": "Cast a spell",
@@ -2255,7 +2271,7 @@ export const GUIDE: GuideSection[] = [
           "Press on a token to cast from its middle, and let go on a token to aim at its middle.",
           "Before you click, a dashed outline shows where an area spell will land and how big it is. While you drag, it shows the fan or the line.",
           "Sizes come from the spell lists on the character sheets, in metres, and fit any scene: Cloudburst rains on a 5 m radius, Earthmaw opens 5 m across, Call lightning strikes 3 m round, Frost Hands is a 2 m fan of 120°, Colour Spray a 7 m fan.",
-          "Players can cast too. Effects play over everything, fog and darkness included, so a player sees a spell go off even where they can't see the map."
+          "Players can cast too. Effects play over everything, fog and darkness included, so a player sees a spell go off even where they can't see the map. Signs are the one exception (below)."
         ]
       },
       {
@@ -2263,12 +2279,13 @@ export const GUIDE: GuideSection[] = [
         "steps": [],
         "notes": [
           "**Bursts:** fire: Fireball, Elemental Burst, Fire burst, Fiery Cube, Fire Rain; freezing mist: Frost bolt, Snowball Storm; falling stones: Hail of Stones, Scatterspray; a thunderclap: Stormvoice, Breath of Bewilderment, Battering Ram I, Battering Ram II; a holy flash: Sunburst, Return to earth; rain: Cloudburst; the ground biting: Earthmaw; flying needles or splinters: Needlestorm, Splinter Wood; a sparkle: Bless, Cure wounds, Healing word; from the sky: Call lightning.",
-          "**Fans from the caster:** Burning Hands (fire), Frost Hands (frost), Colour Spray.",
-          "**Bolts and rays:** darts: Magic Missile, Magic Fist, Bladeleap; an orb: Chromatic Orb, Ball Lightning, Lightning Ball, Fog bolt; lightning: Lightning Bolt, Lightning Strike, Lightning Lance, Static Shock; fire: Flame Arrow, Fire Arrows, Fire Lance, Minute Meteors, Scorcher; a shard of ice: Ice bolt, Ice Lance, Ice knife; acid: Acid Arrow (its splash bubbles on the target for a couple of seconds); holy: Divine bolt, Retribution, Fist of retribution; rays: Paralysis Bolt, Ray of Fatigue, Ray of clumsiness, Ray of weakness.",
-          "**Comings and goings:** Portal I, Misty Step, Teleport Object and Dispel Magic: a puff of mist where it starts and another where it ends. Move the token yourself.",
-          "**Zones that stay:** fog and smoke: Fog Cloud, Wall of Fog, Magic Mist, Smoke Sphere, Create Smoke, Inkwater, Pyrotechnics; poison cloud: Stinking Cloud, Acid Cloud; darkness: Darkness, Blackness, Chilling Darkness, Light (reversed), Lasting Light (reversed); light: Light, Light (cantrip), Lasting flame, Lasting Light, Continual Light, Daylight, Dancing Lights, Glowing Globe, Enchanted Torch, Forge fire, Flare, Banner; moonlight: Moonbeam, Wall of Moonlight, Beam of Light; a ring of fire, which lights the dark too: Circle of Flame, Affect Fires; plants: Entangle, Plant Growth, Briartangle, Hold Plant, Earthen Grasp; spikes: Spike Growth, Foothold; a pit: Pit, Entomb, Soften earth and stone; acid: Acid Rain, Corrosive Solvent; a web over whoever's in it: Web, Mystic Rope; slippery ground: Grease, Lubricity; water: Wall of Water, Create Spring, Spring, Lower Water, Still Water; a force dome or wall: Force Umbrella, Tiny Hut, Minor Ward, Magic Circle, Protection from Spirits, Ward against Undead, Spell Vortex, Forceward, Line of defence; swirling colours: Hypnotic Pattern, Minor Illusion; a dashed outline with the spell's name: Silence, Battle Song, Zone of Truth, Prayer, Hallucinatory Forest, Sound Bubble.",
-          "**On a token:** Faerie Fire, Aura fire and Brightmantle (a glowing outline); Invisibility, Chameleon, Camouflage, Meld into Stone and Fireform (unseen); Mage Armor, Shield, Improved Shield, Sanctuary, Shield of Faith, Divine Armour, Barkskin, Shellskin and Plant Armour (a shell: blue for force, gold for holy, brown for bark, green for leaves); Flame Blade, Bladefire, Blazing Sword, Ice Blade and Ice Claws (a burning or icy blade); Heat Metal (red-hot); Hold Person, Hold animal, Hold Undead and Slow (bound); Fly, Levitate and Feather Fall (flying); Treeform (a tree); Summon Insects (a swarm); Spectral animal, Fire Phantom, Raging Griffon, Guardian and Phantom Steed (spectral); Mirror Image (copies round it); Blur, Displace Self and Duplicate self (a blurred copy); Blink and Shadow Blink (it flickers out and back); Haste (after-images and speed lines as it moves).",
-          "**Things that appear:** Spiritual Weapon, Moonbridge, Shimmering Stairs and Plant Door."
+          "**Fans from the caster:** Burning Hands (fire), Frost Hands (frost), Colour Spray; waves of dread or weariness: Fear, Fatigue (60°, 20 m).",
+          "**Bolts and rays:** darts: Magic Missile, Magic Fist, Bladeleap; an orb: Chromatic Orb, Ball Lightning, Lightning Ball, Fog bolt; lightning: Lightning Bolt, Lightning Strike, Lightning Lance, Static Shock, and black: Dark Lightning; fire: Flame Arrow, Fire Arrows, Fire Lance, Minute Meteors, Scorcher; a shard of ice: Ice bolt, Ice Lance, Ice knife; acid: Acid Arrow (its splash bubbles on the target for a couple of seconds); holy: Divine bolt, Retribution, Fist of retribution; rays: Paralysis Bolt, Ray of Fatigue, Ray of clumsiness, Ray of weakness.",
+          "**Comings and goings:** Portal I, Misty Step, Teleport Object, Dimension Door, Dispel Magic and Dispel Illusion: a puff of mist where it starts and another where it ends. Move the token yourself.",
+          "**Zones that stay:** fog and smoke: Fog Cloud, Wall of Fog, Magic Mist, Smoke Sphere, Create Smoke, Inkwater, Pyrotechnics; poison cloud: Stinking Cloud, Acid Cloud; darkness: Darkness, Blackness, Chilling Darkness, Light (reversed), Lasting Light (reversed); light: Light, Light (cantrip), Lasting flame, Lasting Light, Continual Light, Daylight, Dancing Lights, Glowing Globe, Enchanted Torch, Forge fire, Flare, Banner; moonlight: Moonbeam, Wall of Moonlight, Beam of Light; a ring of fire, which lights the dark too: Circle of Flame, Affect Fires; plants: Entangle, Plant Growth, Briartangle, Hold Plant, Earthen Grasp; spikes: Spike Growth, Foothold; a pit: Pit, Entomb, Soften earth and stone; acid: Acid Rain, Corrosive Solvent; a web over whoever's in it: Web, Mystic Rope; slippery ground: Grease, Lubricity; water: Wall of Water, Create Spring, Spring, Lower Water, Still Water; a force dome or wall: Force Umbrella, Tiny Hut, Minor Ward, Magic Circle, Protection from Spirits, Ward against Undead, Spell Vortex, Forceward, Line of defence; swirling colours: Hypnotic Pattern, Minor Illusion; black tentacles: Tentacles; a sphere of black force that no one sees into: Blacksphere; a hole: Dig; a dashed outline with the spell's name: Silence, Battle Song, Zone of Truth, Prayer, Hallucinatory Forest, Sound Bubble, and round the caster Ward, Proof against Teleportation, Turn Elemental.",
+          "**On a token:** Faerie Fire, Aura fire and Brightmantle (a glowing outline); Invisibility, Chameleon, Camouflage, Meld into Stone and Fireform (unseen); Mage Armor, Shield, Improved Shield, Sanctuary, Shield of Faith, Divine Armour, Barkskin, Shellskin and Plant Armour (a shell: blue for force, gold for holy, brown for bark, green for leaves); Flame Blade, Bladefire, Blazing Sword, Ice Blade and Ice Claws (a burning or icy blade); Heat Metal (red-hot); Hold Person, Hold animal, Hold Undead and Slow (bound); Fly, Levitate and Feather Fall (flying); Treeform (a tree); Summon Insects (a swarm); Spectral animal, Fire Phantom, Raging Griffon, Guardian and Phantom Steed (spectral); Mirror Image (copies round it); Blur, Displace Self and Duplicate self (a blurred copy); Blink and Shadow Blink (it flickers out and back); Haste (after-images and speed lines as it moves); Bands of Ice (bound in ice); Magic Mantle (a violet shell); Magic Weapon (a blade glowing violet); Wraithform (spectral); Watery Form (a puddle); Contagion (a sickly tint and sores); Invisible Claw (slashes each time it strikes).",
+          "**Things that appear:** Spiritual Weapon, Moonbridge, Shimmering Stairs, Plant Door and Mystic Record (a quill).",
+          "**Signs**, for spells with nothing physical to see: an eye for a divination: Detect Scrying, Extend Divination, Penetrate Disguise, Wizard Sight, Magic Mirror, Know Identity, Psychic Impression; a spiral for a charm or a spell on the mind: Charm Monster, Modify Memory, Command Elemental, Control Elemental, Confusion (over its whole area); a shield of runes for a ward: Spell Immunity, Shockward; a star for making or changing things: Chill/Heat, Alter Reality 1, Craft Potion, Craft Scroll, Duplicate, Encrypt; a gate: Conjure elemental (put the elemental's token down yourself); a veil: Disguise II."
         ]
       },
       {
@@ -2288,11 +2305,24 @@ export const GUIDE: GuideSection[] = [
         ]
       },
       {
+        "title": "Signs, and casting in secret",
+        "steps": [
+          "Under **Signs (nothing physical)** in **Spell**, choose the spell.",
+          "Click the token it's cast on (or a spot). A ring of its colour draws itself round it, its sign shows in the middle, and it fades in under two seconds.",
+          "Cast from a character's card, a spell on themself (Detect Scrying, Wizard Sight, Magic Mirror...) shows on their token wherever you click."
+        ],
+        "notes": [
+          "A sign is drawn under the fog and the dark, so a player sees it only where they can see the map. And only those who see the token it's on are sent it: a hidden token's sign is the GM's alone, and an unseen token's (Invisibility) its owner's and the GM's.",
+          "**GM: Secret** (a tick in the Spells bar) casts so only you see it: a spell that goes off once plays on your screen alone, and one left on the map or on a token is hidden from players, at half strength for you, until you show it with **Hide or show** (**H**). Untick it to cast for everyone again."
+        ]
+      },
+      {
         "title": "Conjure a weapon, a bridge or a path",
         "steps": [
           "Under **Things that appear** in **Spell**, choose the spell.",
           "**Spiritual Weapon:** click where it appears. Drag it round by its middle with **Move & select**, like a token.",
-          "**Moonbridge**, **Shimmering Stairs** or **Plant Door:** click to lay one across the map at the spell's size, or drag corner to corner to set its length and which way it goes."
+          "**Moonbridge**, **Shimmering Stairs** or **Plant Door:** click to lay one across the map at the spell's size, or drag corner to corner to set its length and which way it goes.",
+          "**Mystic Record:** click beside the caster. Its quill writes in the air until the spell is ended."
         ],
         "notes": [
           "A bridge and a path are drawn under tokens, so tokens stand on them; the weapon floats over them.",

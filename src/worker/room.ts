@@ -1777,6 +1777,24 @@ export class Room extends DurableObject<Env> {
     }
   }
 
+  /**
+   * Whether a player sees a token now: it's on their scene and not hidden, and if it's unseen
+   * (Invisibility and the like) it's theirs, or Faerie Fire's outline shows it (as the board has it).
+   */
+  private playerSeesToken(id: string, c: Conn, sceneId: string | null): boolean {
+    const t = this.items.get(id);
+    if (!t || t.kind !== "token" || !visibleToPlayer(t, sceneId)) return false;
+    if (t.owner === c.userId && !c.display) return true;
+    let unseen = false;
+    let outlined = false;
+    for (const i of this.items.values()) {
+      if (i.kind !== "drawing" || i.on !== id || i.hidden) continue;
+      if (i.fx === "unseen") unseen = true;
+      else if (i.fx === "outline") outlined = true;
+    }
+    return !unseen || outlined;
+  }
+
   private handleEph(ws: WebSocket, conn: Conn, raw: unknown): void {
     const e = raw as Ephemeral | null;
     if (!e || typeof e !== "object" || !isId(e.sceneId)) return;
@@ -1828,6 +1846,8 @@ export class Room extends DurableObject<Env> {
     } else if (e.k === "fx") {
       const fx = cleanFx(e);
       if (!fx) return;
+      // Only the GM casts in secret.
+      if (conn.role !== "gm") delete fx.gm;
       clean = fx;
     } else {
       return;
@@ -1848,6 +1868,8 @@ export class Room extends DurableObject<Env> {
         continue;
       }
       const mine = this.sceneOf(c);
+      // A secret spell reaches the GM alone; a sign, only those who see the token it's on.
+      if (clean.k === "fx" && (clean.gm || (clean.on && !this.playerSeesToken(clean.on, c, mine)))) continue;
       let out = forScene.get(mine);
       if (out === undefined) {
         out = null;

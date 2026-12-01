@@ -1042,6 +1042,7 @@ const CAST_HINTS: Record<FxCast, string> = {
   cone: "Drag from the caster the way it goes.",
   bolt: "Drag from the caster to the target.",
   jump: "Drag from where they leave to where they arrive.",
+  sign: "Click the token it's cast on (or a spot): a short glow and sign there. Only those who see that token see it.",
 };
 
 /** Up to this many spells on the map show in the Spells bar; more fold into one "On the map" chip. */
@@ -1097,6 +1098,7 @@ function LastingSpells() {
 function SpellOptions() {
   const room = useRoom();
   const o = useRoomState((s) => s.spellOpts);
+  const gm = useRoomState((s) => s.me?.role === "gm");
   // Cast as a character (picked from their card's Spells list): their spells first, cast from them.
   useRoomState((s) => s.party);
   const casterToken = useRoomState((s) => (s.spellOpts.caster ? s.items[s.spellOpts.caster] : undefined));
@@ -1117,7 +1119,15 @@ function SpellOptions() {
   const zoneSize = sizeAt(zone?.size, zone?.perLevel, raise);
   const size = fxSize ? (spell?.spread ? `${fxSize} m, ${spell.spread}°` : `${fxSize} m radius`) : "";
   const stays = rounds ? `It lasts ${rounds} round${rounds === 1 ? "" : "s"} of initiative, or until it's ended.` : "It stays until it's ended.";
-  const hint = onToken
+  // A spell on the caster themself (Detect Scrying, Magic Mantle, Ward...), cast as a character: on or round their token.
+  const self = as && (spell?.self || onToken?.self || zone?.self);
+  const hint = self
+    ? onToken
+      ? `Click anywhere to put it on ${who}; click again to end it.${rounds ? ` ${stays}` : ""}`
+      : zone
+        ? `Click to leave it round ${who} (${zoneSize} m ${zone.shape === "circle" ? "radius" : "square"}). ${stays}`
+        : `Click anywhere: it shows on ${who}, for those who see them.`
+    : onToken
     ? `Click a token to put it on; it goes where the token goes. Click the token again to end it.${rounds ? ` ${stays}` : ""}`
     : zone?.look === "spirit-weapon"
       ? `Click to put it on the map; drag it round by its middle with Move & select. ${stays}`
@@ -1127,7 +1137,9 @@ function SpellOptions() {
           ? zone.shape === "circle"
             ? `Click to leave it (${zoneSize} m radius), or drag from its middle to size it. ${stays}`
             : `Click to leave it (${zoneSize} m square), or drag corner to corner. ${stays}`
-          : `${as && cast !== "burst" && cast !== "strike" ? CAST_AS_HINTS[cast] : CAST_HINTS[cast]}${size ? ` ${size}.` : ""} Everyone sees it.`;
+          : cast === "sign"
+            ? CAST_HINTS.sign
+            : `${as && cast !== "burst" && cast !== "strike" ? CAST_AS_HINTS[cast] : CAST_HINTS[cast]}${size ? ` ${size}.` : ""} Everyone sees it.`;
   return (
     <div class="tool-options">
       {as && (
@@ -1212,7 +1224,12 @@ function SpellOptions() {
           <span>rounds</span>
         </label>
       )}
-      <span class="hint">{hint}</span>
+      {gm && (
+        <label class="check" title="Only you see it: a spell that goes off once plays on your screen alone, and one that stays (on the map or a token) is hidden from players. Show it later with Hide or show (H).">
+          <input type="checkbox" checked={!!o.secret} onChange={(e) => room.store.set({ spellOpts: { ...o, secret: e.currentTarget.checked } })} /> Secret
+        </label>
+      )}
+      <span class="hint">{o.secret && gm ? `Secret: only you see it. ${hint}` : hint}</span>
       <LastingSpells />
     </div>
   );

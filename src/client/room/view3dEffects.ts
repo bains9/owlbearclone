@@ -1,9 +1,9 @@
 // Magic in the 3D view (view3d.ts): the spells on the map, as the flat map draws them, each on a
 // sheet of its own in the scene, standing as tall as the spell list makes it (Volume, below). A
 // sphere is a dome of its drawing laid in layers, a cube a block of them, Moonbeam a column of
-// light, a wall a skin of its colour 3 m high; plants, webs and a ring of fire rise a metre or two;
-// grease, spikes, a pit and water lie on the floor. Spells being cast: a burst swells as a sphere,
-// a bolt flies at chest height. Spells on tokens stand round their figures (tokenLookVolume): a
+// light, a wall a skin of its colour 3 m high; plants, webs and a ring of fire rise a metre or two,
+// tentacles 3 m; grease, spikes, a pit and water lie on the floor. Spells being cast: a burst
+// swells as a sphere, a bolt flies at chest height, a sign rises round a figure. Spells on tokens stand round their figures (tokenLookVolume): a
 // shell a bubble over it, a glow up it, binding rings round it, a blade at its hand; copies of the
 // token (Mirror Image, Blur, after-images) stand as figures (view3d.ts). Fog and the dark hide
 // them as they hide them in 2D, but for spells being cast, which
@@ -236,6 +236,15 @@ export function zoneVolume(look: ZoneLook, shape: "ellipse" | "rect", points: re
     case "spirit-weapon":
       // A weapon in the air at head height.
       return { ...flat(round, area, 0.9), bottom: m(1.8), top: m(1.8) };
+    case "quill":
+      // Mystic Record's quill, writing in the air beside its caster at chest height.
+      return { ...flat(round, area, 0.95), bottom: m(1.3), top: m(1.3) };
+    case "tentacles":
+      // "Each tentacle is 3m long": writhing up to 3 m.
+      return rising(round, area, m(3), 4, 0);
+    case "black-sphere":
+      // Blacksphere's globe of black force: a dome as tall as its radius, that no one sees into.
+      return cloud(round, area, sized, 0.4, true);
     default:
       // Spikes, a pit, water, grease, a bridge, a path, a marked zone: on the ground.
       return flat(round, area);
@@ -246,6 +255,8 @@ export function zoneVolume(look: ZoneLook, shape: "ellipse" | "rect", points: re
 export function castVolume(look: FxLook, a: { x: number; y: number }, b: { x: number; y: number }, r: number, cell: number): Volume {
   const area = { x0: b.x - r, y0: b.y - r, x1: b.x + r, y1: b.y + r };
   const chest = { ...flat(true, castBounds(a, b, r, cell)), bottom: m(1.2), top: m(1.2) };
+  // A sign: its ring round the figure, rising faintly to head height.
+  if (FX_LOOKS[look].cast === "sign") return rising(true, area, m(2), 3, 0.25, true);
   if (FX_LOOKS[look].cast !== "burst") return chest;
   if (look === "earth-maw") return flat(true, area);
   // Cloudburst: "10 m wide, 20 m high cylinder"; stones fall from well overhead.
@@ -303,8 +314,14 @@ export function tokenLookVolume(look: TokenLook, x: number, y: number, r: number
       return up(0.05, 1.1, 4, 0.6);
     case "spectral":
       return up(0, 1, 1, 1, 0.2, true);
+    case "clawed":
+      // An unseen claw's slashes across its body.
+      return up(0.35, 0.75, 2, 0.8);
+    case "sickly":
+      return up(0.1, 0.9, 3, 0.5);
     default:
-      // A flyer's shadow; Treeform (the figure is a tree); Mirror Image, Blur and Haste (their copies stand).
+      // A flyer's shadow; Treeform (the figure is a tree); Mirror Image, Blur and Haste (their copies
+      // stand); Watery Form's puddle (the figure lies flat in it).
       return { ...up(0, 0, 1, 1), bottom: 0.02, top: 0.02 };
   }
 }

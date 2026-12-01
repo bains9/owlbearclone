@@ -48,6 +48,12 @@ const easeOut = (t: number) => 1 - (1 - clamp01(t)) ** 3;
 const envelope = (t: number, inEnd: number, outStart: number) =>
   t < inEnd ? clamp01(t / inEnd) : t > outStart ? clamp01((1 - t) / (1 - outStart)) : 1;
 
+/** How light a #rrggbb colour looks, 0 (black) to 1 (white). */
+export function brightness(hex: string): number {
+  const n = parseInt(hex.slice(1), 16);
+  return (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+}
+
 function rgba(hex: string, a: number): string {
   const n = parseInt(hex.slice(1), 16);
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${Math.max(0, Math.min(1, a)).toFixed(3)})`;
@@ -580,6 +586,8 @@ export function drawFx(c: CanvasRenderingContext2D, fx: FxPlay, now: number, px:
         [0.52, 0.62],
       ];
       const lit = flashes.findIndex(([s, e]) => t >= s && t < e);
+      // Dark Lightning's bolt of cold darkness: a dark bolt round a pale violet core, not a white one.
+      const core = brightness(fx.color) < 0.3 ? "#cdb8ff" : "#ffffff";
       glow(c, b.x, b.y, cell * 0.9, fx.color, 0.5 * (1 - t));
       if (lit >= 0) {
         c.lineJoin = "round";
@@ -588,15 +596,15 @@ export function drawFx(c: CanvasRenderingContext2D, fx: FxPlay, now: number, px:
         for (const [w, col] of [
           [cell * 0.32, rgba(fx.color, 0.35)],
           [cell * 0.11, rgba(fx.color, 0.95)],
-          [cell * 0.035, "#ffffff"],
+          [cell * 0.035, core],
         ] as const) {
           jagged(c, a, b, steps, cell * 0.35, seeded(fx.seed + lit * 7919));
           c.strokeStyle = col;
           c.lineWidth = Math.max(w, px);
           c.stroke();
         }
-        glow(c, a.x, a.y, cell * 0.5, "#ffffff", 0.6);
-        glow(c, b.x, b.y, cell * 0.8, "#ffffff", 0.8);
+        glow(c, a.x, a.y, cell * 0.5, core, 0.6);
+        glow(c, b.x, b.y, cell * 0.8, core, 0.8);
       }
       break;
     }
@@ -732,7 +740,222 @@ export function drawFx(c: CanvasRenderingContext2D, fx: FxPlay, now: number, px:
       }
       break;
     }
+    case "wave-fan": {
+      // Fear, Fatigue: nothing to see but a ripple. Waves of the colour roll out across the fan
+      // from the caster, a faint wash behind them, and a few wisps drift out and fade.
+      const reach = fx.r * easeOut(t / 0.45);
+      const alpha = envelope(t, 0.06, 0.6);
+      const h = ((fx.spread / 2) * Math.PI) / 180;
+      const g = c.createRadialGradient(a.x, a.y, 0, a.x, a.y, Math.max(1, reach));
+      g.addColorStop(0, rgba(fx.color, 0.3 * alpha));
+      g.addColorStop(1, rgba(fx.color, 0.04 * alpha));
+      c.fillStyle = g;
+      wedge(c, a, dir, fx.spread, reach);
+      c.fill();
+      c.lineCap = "round";
+      for (let i = 0; i < 5; i++) {
+        const k = (t * 1.6 - i * 0.16) % 1;
+        if (k <= 0) continue;
+        const d = fx.r * easeOut(k);
+        if (d > reach) continue;
+        c.strokeStyle = rgba(fx.color, 0.75 * alpha * (1 - k));
+        c.lineWidth = Math.max(line * (1.6 - k), px);
+        c.beginPath();
+        c.arc(a.x, a.y, d, dir - h * 0.96, dir + h * 0.96);
+        c.stroke();
+      }
+      for (const [r0, r1, r2] of particles(fx, 36, 3)) {
+        const ang = dir + (r0 - 0.5) * 2 * h * 0.9;
+        const d = fx.r * (0.15 + 0.85 * r1) * easeOut(t / (0.4 + 0.3 * r2));
+        if (d > reach) continue;
+        glow(c, a.x + d * Math.cos(ang), a.y + d * Math.sin(ang), cell * (0.18 + 0.2 * r2), fx.color, 0.45 * alpha);
+      }
+      break;
+    }
+    case "sign-eye":
+    case "sign-mind":
+    case "sign-ward":
+    case "sign-rune":
+    case "sign-gate":
+    case "sign-veil":
+      drawSign(c, fx, t, now, px);
+      break;
   }
   c.restore();
   return true;
+}
+
+/**
+ * A sign: a ring of the colour draws itself round the token (or the spot), a mark of the kind of
+ * magic shows in the middle, motes rise, and it fades. Eye: a divination. Spiral: a charm, a memory,
+ * a command. Runes in a hexagon: a ward. A star: making or changing something. A gate: summoning.
+ * A veil: an illusion. An area (Confusion) gets the ring at its edge and a bigger mark.
+ */
+function drawSign(c: CanvasRenderingContext2D, fx: FxPlay, t: number, now: number, px: number): void {
+  const cell = fx.cell;
+  const { a, color } = fx;
+  // Round a token, just outside it; over an area (Confusion), on its edge.
+  const R = fx.r > cell ? fx.r : Math.max(fx.r, cell * 0.4) * 1.25;
+  const alpha = envelope(t, 0.08, 0.62);
+  const draw = easeOut(t / 0.3);
+  const spin = (fx.seed % 628) / 100 + now / 1400;
+  const line = Math.max(cell * 0.035, 1.5 * px);
+  // A soft glow inside, brightest as the mark shows.
+  glow(c, a.x, a.y, R * 1.05, color, 0.32 * alpha);
+  // The ring, drawn round from the top, and a fainter one outside it.
+  c.lineCap = "round";
+  c.strokeStyle = rgba(color, 0.95 * alpha);
+  c.lineWidth = line;
+  c.beginPath();
+  c.arc(a.x, a.y, R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * draw);
+  c.stroke();
+  c.strokeStyle = rgba(color, 0.4 * alpha);
+  c.lineWidth = Math.max(line * 0.5, px);
+  c.beginPath();
+  c.arc(a.x, a.y, R * (1.12 + 0.06 * easeOut(t)), 0, Math.PI * 2);
+  c.stroke();
+  // Small runes on the ring, turning slowly: bars on a ward's, stars on the rest.
+  const ward = fx.look === "sign-ward";
+  c.fillStyle = rgba("#ffffff", 0.8 * alpha * draw);
+  const marks = ward ? 6 : 8;
+  for (let i = 0; i < marks; i++) {
+    const ang = spin * (ward ? -0.5 : 0.5) + (i / marks) * Math.PI * 2;
+    const x = a.x + Math.cos(ang) * R, y = a.y + Math.sin(ang) * R;
+    if (ward) {
+      c.save();
+      c.translate(x, y);
+      c.rotate(ang);
+      c.fillRect(-line * 0.9, -line * 1.8, line * 1.8, line * 3.6);
+      c.restore();
+    } else star(c, x, y, Math.max(px, cell * 0.035));
+  }
+  // The mark in the middle, growing in.
+  const g = Math.min(R * 0.62, cell * 2.5) * (0.55 + 0.45 * easeOut((t - 0.1) / 0.3));
+  const show = clamp01((t - 0.1) / 0.15) * alpha;
+  if (show > 0) {
+    c.save();
+    c.translate(a.x, a.y);
+    c.strokeStyle = rgba(color, show);
+    c.fillStyle = rgba(color, show);
+    c.lineWidth = Math.max(1.5 * px, Math.min(g * 0.1, cell * 0.1));
+    c.lineJoin = "round";
+    c.lineCap = "round";
+    // A dark halo round the mark, so it reads over any token's picture.
+    c.shadowColor = rgba("#000000", 0.8 * show);
+    c.shadowBlur = Math.max(3 * px, g * 0.18);
+    switch (fx.look) {
+      case "sign-eye": {
+        // An eye opening, looking about, closing as it fades.
+        const open = clamp01((t - 0.12) / 0.25) * (t > 0.7 ? clamp01((0.95 - t) / 0.25) : 1);
+        c.beginPath();
+        c.moveTo(-g, 0);
+        c.quadraticCurveTo(0, -g * 0.9 * open, g, 0);
+        c.quadraticCurveTo(0, g * 0.9 * open, -g, 0);
+        c.closePath();
+        c.stroke();
+        if (open > 0.2) {
+          const look = Math.sin(now / 300 + fx.seed) * g * 0.25;
+          c.beginPath();
+          c.arc(look, 0, g * 0.32 * open, 0, Math.PI * 2);
+          c.stroke();
+          c.fillStyle = rgba("#ffffff", show);
+          c.beginPath();
+          c.arc(look, 0, g * 0.13 * open, 0, Math.PI * 2);
+          c.fill();
+        }
+        break;
+      }
+      case "sign-mind": {
+        // A spiral winding in, turning.
+        c.rotate(now / 500);
+        c.beginPath();
+        for (let i = 0; i <= 60; i++) {
+          const u = i / 60;
+          const ang = u * Math.PI * 5;
+          const d = g * (1 - u * 0.92);
+          if (i) c.lineTo(Math.cos(ang) * d, Math.sin(ang) * d);
+          else c.moveTo(Math.cos(ang) * d, Math.sin(ang) * d);
+        }
+        c.stroke();
+        break;
+      }
+      case "sign-ward": {
+        // A hexagon with a smaller one turned inside it, and lines between: a shield of runes.
+        for (const [k, turn] of [
+          [1, 0],
+          [0.55, Math.PI / 6],
+        ] as const) {
+          c.beginPath();
+          for (let i = 0; i < 6; i++) {
+            const ang = turn + (i / 6) * Math.PI * 2 - Math.PI / 2;
+            if (i) c.lineTo(Math.cos(ang) * g * k, Math.sin(ang) * g * k);
+            else c.moveTo(Math.cos(ang) * g * k, Math.sin(ang) * g * k);
+          }
+          c.closePath();
+          c.stroke();
+        }
+        c.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const ang = (i / 6) * Math.PI * 2 - Math.PI / 2;
+          c.moveTo(Math.cos(ang) * g * 0.55, Math.sin(ang) * g * 0.55);
+          c.lineTo(Math.cos(ang) * g, Math.sin(ang) * g);
+        }
+        c.stroke();
+        break;
+      }
+      case "sign-rune": {
+        // A four-pointed star, twinkling, and a small white one turned over it.
+        const tw = 0.8 + 0.2 * Math.sin(now / 90);
+        star(c, 0, 0, (g / 2) * tw);
+        c.fillStyle = rgba("#ffffff", show * 0.9);
+        c.rotate(Math.PI / 4);
+        star(c, 0, 0, (g / 5) * tw);
+        break;
+      }
+      case "sign-gate": {
+        // A gate opening: a turning ring of spokes round a bright middle.
+        c.rotate(-now / 700);
+        c.beginPath();
+        c.arc(0, 0, g * 0.6, 0, Math.PI * 2);
+        for (let i = 0; i < 8; i++) {
+          const ang = (i / 8) * Math.PI * 2;
+          c.moveTo(Math.cos(ang) * g * 0.6, Math.sin(ang) * g * 0.6);
+          c.lineTo(Math.cos(ang + 0.25) * g, Math.sin(ang + 0.25) * g);
+        }
+        c.stroke();
+        break;
+      }
+      case "sign-veil": {
+        // A veil: wavy lines shimmering across it, drifting.
+        for (let k = -2; k <= 2; k++) {
+          c.strokeStyle = rgba(color, show * (1 - Math.abs(k) * 0.25));
+          c.beginPath();
+          const across = g * Math.sqrt(Math.max(0, 1 - (k * 0.4) ** 2));
+          for (let i = 0; i <= 24; i++) {
+            const u = i / 24;
+            const x = (u * 2 - 1) * across;
+            const y = k * g * 0.38 + Math.sin(u * 9 + now / 180 + k) * g * 0.08;
+            if (i) c.lineTo(x, y);
+            else c.moveTo(x, y);
+          }
+          c.stroke();
+        }
+        break;
+      }
+    }
+    c.restore();
+  }
+  // Summoning: a bright flash as the gate opens.
+  if (fx.look === "sign-gate") glow(c, a.x, a.y, R * 0.7, "#ffffff", 0.6 * clamp01(1 - Math.abs(t - 0.4) / 0.2));
+  // Motes of the colour rising from inside the ring (more over an area).
+  const n = Math.min(60, Math.round(10 + (R / cell) * 6));
+  for (const [r0, r1, r2] of particles(fx, 60, 3).slice(0, n)) {
+    const ang = r0 * Math.PI * 2;
+    const d = R * (0.3 + 0.75 * r1);
+    const rise = ((t * (1 + r2) + r2) % 1) * cell * 0.6;
+    c.fillStyle = rgba(color, alpha * (0.5 + 0.5 * r2));
+    c.beginPath();
+    c.arc(a.x + Math.cos(ang) * d, a.y + Math.sin(ang) * d - rise, Math.max(px, cell * (0.02 + 0.025 * r2)), 0, Math.PI * 2);
+    c.fill();
+  }
 }

@@ -1,8 +1,9 @@
 // Spell effects that stay on the map (DrawingItem.fx), as the board draws them each frame: fog
 // and clouds drifting, darkness, light, moonbeam, plants, spikes, a pit, water, a swirling
-// pattern, a marked zone with its spell's name; and conjured things: a glowing weapon, a bridge
-// of light, a path through plants. In map pixels, sized by the grid square
-// (`cell`); their details drawn from a seed (the drawing's id), so every screen shows the same.
+// pattern, a marked zone with its spell's name, black tentacles, a globe of black force; and
+// conjured things: a glowing weapon, a bridge of light, a path through plants, a quill writing.
+// In map pixels, sized by the grid square (`cell`); their details drawn from a seed (the
+// drawing's id), so every screen shows the same.
 
 import { ZONE_LOOKS, type ZoneLook } from "../../shared/zones";
 import { seeded } from "./spellfx";
@@ -574,6 +575,141 @@ export function drawZone(c: CanvasRenderingContext2D, z: Zone, now: number, cell
         c.lineCap = "round";
         c.stroke();
       }
+      break;
+    }
+    case "tentacles": {
+      // Black, rubbery tentacles springing from the ground all over it, thick at the root, writhing
+      // and curling at the tip, pale suckers along them; a dark stain under them.
+      softFill(c, z, "#0e0b12", 0.42, 0.85);
+      c.lineCap = "round";
+      c.lineJoin = "round";
+      for (const s of spots(z, count(z, cell, 1.6, 60), 5)) {
+        const len = cell * (0.55 + 0.5 * s.r[0]);
+        const steps = 12;
+        const seg = len / steps;
+        const phase = s.r[1] * 20;
+        const turn = s.r[3] < 0.5 ? -1 : 1;
+        let ang = s.r[2] * Math.PI * 2;
+        let x = s.x, y = s.y;
+        const pts: [number, number][] = [[x, y]];
+        for (let i = 1; i <= steps; i++) {
+          const u = i / steps;
+          // Curling more towards the tip, swaying as it writhes.
+          ang += turn * (0.05 + 0.5 * u * u) + Math.sin(now / 480 + phase + u * 2.5) * 0.22 * u;
+          x += Math.cos(ang) * seg;
+          y += Math.sin(ang) * seg;
+          pts.push([x, y]);
+        }
+        const w = cell * (0.13 + 0.07 * s.r[4]);
+        for (let i = 1; i < pts.length; i++) {
+          const k = 1 - (i - 1) / pts.length;
+          c.strokeStyle = "#1a1422";
+          c.lineWidth = Math.max(px, w * (0.25 + 0.75 * k));
+          c.beginPath();
+          c.moveTo(pts[i - 1][0], pts[i - 1][1]);
+          c.lineTo(pts[i][0], pts[i][1]);
+          c.stroke();
+        }
+        // A sheen along one side, and suckers.
+        c.strokeStyle = "rgba(130, 110, 160, 0.5)";
+        c.lineWidth = Math.max(px * 0.8, w * 0.16);
+        c.beginPath();
+        c.moveTo(pts[1][0], pts[1][1]);
+        for (let i = 2; i < pts.length - 1; i++) c.lineTo(pts[i][0], pts[i][1]);
+        c.stroke();
+        c.fillStyle = "rgba(200, 180, 210, 0.55)";
+        for (let i = 2; i < pts.length - 2; i += 2) {
+          const k = 1 - i / pts.length;
+          c.beginPath();
+          c.arc(pts[i][0], pts[i][1], Math.max(px * 0.6, w * 0.16 * k), 0, Math.PI * 2);
+          c.fill();
+        }
+        // The root, where it bursts from the ground.
+        c.fillStyle = "rgba(8, 6, 10, 0.7)";
+        c.beginPath();
+        c.ellipse(s.x, s.y, w * 0.8, w * 0.5, 0, 0, Math.PI * 2);
+        c.fill();
+      }
+      break;
+    }
+    case "black-sphere": {
+      // A globe of black force: solid black for players (they can't see into it), its rim
+      // glowing violet, darker currents turning inside, a shine as on glass.
+      const R = Math.max(z.rx, z.ry);
+      softFill(c, z, "#06040a", gm ? 0.6 : 0.96, 0.9);
+      c.save();
+      zonePath(c, z);
+      c.clip();
+      c.lineCap = "round";
+      c.lineWidth = cell * 0.12;
+      for (let k = 0; k < 4; k++) {
+        const turn = now / (2600 + k * 500) + k * 1.6;
+        c.strokeStyle = rgba(k % 2 ? "#2a1a44" : "#3a2460", 0.55);
+        c.beginPath();
+        c.ellipse(z.x, z.y, z.rx * (0.3 + 0.17 * k), z.ry * (0.3 + 0.17 * k), turn, 0.2, 2.2);
+        c.stroke();
+      }
+      c.restore();
+      const pulse = 0.6 + 0.4 * Math.sin(now / 700 + (z.seed % 628) / 100);
+      zonePath(c, z);
+      c.strokeStyle = rgba("#8a5ae0", 0.35 + 0.35 * pulse);
+      c.lineWidth = Math.max(px, cell * 0.12);
+      c.stroke();
+      c.strokeStyle = rgba("#d8c4ff", 0.7);
+      c.lineWidth = Math.max(px, cell * 0.03);
+      c.stroke();
+      c.beginPath();
+      c.ellipse(z.x, z.y, z.rx * 0.8, z.ry * 0.8, 0, -2.6, -1.8);
+      c.strokeStyle = "rgba(220, 200, 255, 0.35)";
+      c.lineWidth = Math.max(px, R * 0.06);
+      c.lineCap = "round";
+      c.stroke();
+      break;
+    }
+    case "quill": {
+      // A quill pen floating beside its caster, bobbing, writing line after line in the air.
+      const r = Math.max(z.rx, z.ry, cell * 0.35);
+      const phase = (z.seed % 628) / 100;
+      const write = (now / 2200 + phase) % 1;
+      const bob = Math.sin(now / 500 + phase) * r * 0.08;
+      c.translate(z.x, z.y);
+      const halo = c.createRadialGradient(0, 0, 0, 0, 0, r * 1.5);
+      halo.addColorStop(0, "rgba(255, 230, 160, 0.3)");
+      halo.addColorStop(1, "rgba(255, 220, 140, 0)");
+      c.fillStyle = halo;
+      c.beginPath();
+      c.arc(0, 0, r * 1.5, 0, Math.PI * 2);
+      c.fill();
+      // The line it's writing, under its tip.
+      const tipX = -r * 0.9 + write * r * 1.8, tipY = r * 0.75;
+      c.strokeStyle = "rgba(40, 30, 60, 0.85)";
+      c.lineWidth = Math.max(px, r * 0.05);
+      c.beginPath();
+      for (let i = 0; i <= 30; i++) {
+        const u = i / 30;
+        const x = -r * 0.9 + u * write * r * 1.8;
+        const y = tipY + Math.sin(u * write * 40 + phase) * r * 0.06;
+        if (i) c.lineTo(x, y);
+        else c.moveTo(x, y);
+      }
+      c.stroke();
+      // The quill: a feather leaning over, its nib at the end of the line.
+      c.translate(tipX, tipY + bob - r * 0.05);
+      c.rotate(-0.75 + Math.sin(now / 90) * 0.06);
+      c.fillStyle = "rgba(246, 242, 232, 0.95)";
+      c.strokeStyle = "rgba(120, 110, 100, 0.9)";
+      c.lineWidth = Math.max(px * 0.7, r * 0.025);
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.quadraticCurveTo(r * 0.32, -r * 0.7, r * 0.06, -r * 1.55);
+      c.quadraticCurveTo(-r * 0.24, -r * 0.8, 0, 0);
+      c.fill();
+      c.stroke();
+      c.strokeStyle = "rgba(150, 130, 110, 0.9)";
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.lineTo(r * 0.05, -r * 1.5);
+      c.stroke();
       break;
     }
     case "marked": {

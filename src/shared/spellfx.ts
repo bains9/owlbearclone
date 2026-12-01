@@ -2,9 +2,9 @@
 // with their sizes from the character sheets' spell lists (metres). Shared, so the Room can
 // check an effect before passing it on. Every look in the approval doc, and its spells.
 
-import { prayedOnSheet, type Character, type CharacterSpell } from "./characters";
+import { COST_BY_LEVEL, prayedOnSheet, type Character, type CharacterSpell } from "./characters";
 import type { Ephemeral } from "./protocol";
-import { LIMITS } from "./sanitize";
+import { LIMITS, isId } from "./sanitize";
 import type { TokenLook, ZoneLook } from "./zones";
 
 /** How a look is cast: where it's aimed from and to. */
@@ -18,7 +18,13 @@ export type FxCast =
   /** From the sky onto a point. */
   | "strike"
   /** From one place to another (a teleport). */
-  | "jump";
+  | "jump"
+  /**
+   * A short glow and sign on a token or a spot, for a spell with nothing physical to see (a
+   * divination, a charm, a ward): let go on it. Drawn under the fog and the dark, and shown only to
+   * those who see the token it's on.
+   */
+  | "sign";
 
 export const FX_LOOKS = {
   "frost-fan": { cast: "cone", ms: 1000 },
@@ -44,6 +50,17 @@ export const FX_LOOKS = {
   "fire-bolt": { cast: "bolt", ms: 1100 },
   "ice-shard": { cast: "bolt", ms: 1100 },
   "acid-arrow": { cast: "bolt", ms: 2600 },
+  // The fourth-level mage spells (30 November 2026, protocol 11). A sign for each kind of magic
+  // with nothing physical to see: an eye (divination), a spiral (a charm, memory, command), a
+  // shield of runes (a ward), a star (making and changing things), a gate (summoning), a veil
+  // (an illusion). And a fan of unseen dread or weariness from the caster (Fear, Fatigue).
+  "sign-eye": { cast: "sign", ms: 1600 },
+  "sign-mind": { cast: "sign", ms: 1600 },
+  "sign-ward": { cast: "sign", ms: 1600 },
+  "sign-rune": { cast: "sign", ms: 1600 },
+  "sign-gate": { cast: "sign", ms: 1800 },
+  "sign-veil": { cast: "sign", ms: 1600 },
+  "wave-fan": { cast: "cone", ms: 1300 },
 } as const satisfies Record<string, { cast: FxCast; ms: number }>;
 
 export type FxLook = keyof typeof FX_LOOKS;
@@ -52,15 +69,23 @@ export function isFxLook(v: unknown): v is FxLook {
   return typeof v === "string" && Object.hasOwn(FX_LOOKS, v);
 }
 
+/** Whether a look is a sign (nothing physical: drawn under the fog, shown only to those who see its token). */
+export function isSignLook(look: FxLook): boolean {
+  return FX_LOOKS[look].cast === "sign";
+}
+
 /** The first looks, which every page that plays effects knows. */
 const FIRST_FX: ReadonlySet<FxLook> = new Set<FxLook>(["frost-fan", "colour-spray", "downpour", "earth-maw", "needle-burst", "force-darts", "orb", "sky-lightning", "holy-bolt", "ray", "sparkle", "teleport"]);
+
+/** The fourth-level mage spells' looks (protocol 11). */
+const ELEVEN_FX: ReadonlySet<FxLook> = new Set<FxLook>(["sign-eye", "sign-mind", "sign-ward", "sign-rune", "sign-gate", "sign-veil", "wave-fan"]);
 
 /**
  * The oldest protocol version whose code can play a look. Older code can't draw one it doesn't
  * know (it would stop drawing the map's top layer), so the Room doesn't send it one.
  */
 export function fxVersion(look: FxLook): number {
-  return FIRST_FX.has(look) ? 1 : 8;
+  return FIRST_FX.has(look) ? 1 : ELEVEN_FX.has(look) ? 11 : 8;
 }
 
 /** A spell as the Spells tool casts it. */
@@ -76,6 +101,8 @@ export interface SpellFx {
   color?: string;
   /** Metres its size grows for each level it's cast above its own (Fireball's "SL+1 m"). */
   perLevel?: number;
+  /** Cast on the caster themself ("Self", "The caster"): cast as a character, it shows on their token wherever the click is. */
+  self?: boolean;
 }
 
 /**
@@ -142,6 +169,38 @@ export const SPELL_FX: SpellFx[] = [
   { name: "Ice Lance", look: "ice-shard", color: "#bfeaff" },
   { name: "Ice knife", look: "ice-shard", color: "#dff6ff" },
   { name: "Acid Arrow", look: "acid-arrow", color: "#8fe04a" },
+  // The fourth-level mage spells (mage book of 30 November 2026), and its new cantrip. Dark
+  // Lightning is a bolt of cold darkness; Dimension Door a jump; Dispel Illusion as Dispel Magic.
+  // Fear and Fatigue are fans of 60° and 20 m. The rest have nothing physical to see, so each gets
+  // a sign for its kind of magic, on the token it's cast on (a token's size), or the caster's own.
+  { name: "Dark Lightning", look: "lightning", color: "#4a2a7a" },
+  { name: "Dimension Door", look: "teleport", color: "#9f7bff" },
+  { name: "Dispel Illusion", look: "teleport", color: "#d8b8ff" },
+  { name: "Fear", look: "wave-fan", size: 20, spread: 60, color: "#7a3aa8" },
+  { name: "Fatigue", look: "wave-fan", size: 20, spread: 60, color: "#a0a8b8" },
+  { name: "Chill/Heat", look: "sign-rune", size: 0.5, color: "#e6eef5" },
+  { name: "Alter Reality 1", look: "sign-rune", size: 0.75, color: "#c9a0ff" },
+  { name: "Craft Potion", look: "sign-rune", size: 0.75, color: "#9be36a" },
+  { name: "Craft Scroll", look: "sign-rune", size: 0.75, color: "#ffd98a" },
+  { name: "Duplicate", look: "sign-rune", size: 0.75, color: "#dfe6ee" },
+  { name: "Encrypt", look: "sign-rune", size: 0.5, color: "#b0a0ff" },
+  { name: "Detect Scrying", look: "sign-eye", size: 0.75, color: "#6fe3d6", self: true },
+  { name: "Extend Divination", look: "sign-eye", size: 0.75, color: "#6fe3d6", self: true },
+  { name: "Penetrate Disguise", look: "sign-eye", size: 0.75, color: "#6fe3d6", self: true },
+  { name: "Wizard Sight", look: "sign-eye", size: 0.75, color: "#c9a0ff", self: true },
+  { name: "Magic Mirror", look: "sign-eye", size: 0.75, color: "#dfe6ee", self: true },
+  { name: "Know Identity", look: "sign-eye", size: 0.5, color: "#6fe3d6" },
+  { name: "Psychic Impression", look: "sign-eye", size: 0.5, color: "#c9a0ff" },
+  { name: "Charm Monster", look: "sign-mind", size: 0.75, color: "#ff7ad9" },
+  { name: "Modify Memory", look: "sign-mind", size: 0.75, color: "#ff9ad5" },
+  { name: "Command Elemental", look: "sign-mind", size: 0.75, color: "#ffa64d" },
+  { name: "Control Elemental", look: "sign-mind", size: 0.75, color: "#ffa64d" },
+  // "Up to a 20m cube": a circle as wide.
+  { name: "Confusion", look: "sign-mind", size: 10, color: "#ff7ad9" },
+  { name: "Spell Immunity", look: "sign-ward", size: 0.75, color: "#7fb2ff" },
+  { name: "Shockward", look: "sign-ward", size: 0.5, color: "#bfe0ff" },
+  { name: "Conjure elemental", look: "sign-gate", size: 1.5, color: "#ffb347" },
+  { name: "Disguise II", look: "sign-veil", size: 0.75, color: "#d0b8ff" },
 ];
 
 export function spellFx(name: string): SpellFx | undefined {
@@ -153,7 +212,19 @@ export const FX_GROUPS: { name: string; casts: FxCast[] }[] = [
   { name: "Bursts", casts: ["burst", "cone", "strike"] },
   { name: "Bolts and rays", casts: ["bolt"] },
   { name: "Comings and goings", casts: ["jump"] },
+  { name: "Signs (nothing physical)", casts: ["sign"] },
 ];
+
+/**
+ * A duration in rounds from the spell points it's cast with ("SP+2 rounds", "2*SP+2d4"): `times`
+ * the points a spell of `level` costs (the sheets' 1, 2, 3, 5, 8...), plus `plus` (dice as their
+ * average), rounded.
+ */
+export interface SpRounds {
+  level: number;
+  times: number;
+  plus: number;
+}
 
 /** A spell that stays on the map as a zone. */
 export interface ZoneSpell {
@@ -170,6 +241,10 @@ export interface ZoneSpell {
   /** Rounds it lasts at its own level, where the sheets give rounds; more for each level above. */
   rounds?: number;
   roundsPerLevel?: number;
+  /** Rounds it lasts from the spell points it's cast with, where the sheets give it so. */
+  spRounds?: SpRounds;
+  /** Centred on the caster ("extends out from the caster"): cast as a character, a click puts it round their token. */
+  self?: boolean;
 }
 
 /**
@@ -251,6 +326,16 @@ export const ZONE_SPELLS: ZoneSpell[] = [
   { name: "Spell Vortex", look: "force-dome", shape: "circle", size: 1 },
   { name: "Forceward", look: "force-dome", shape: "square", size: 24, width: 0.5, perLevel: 6 },
   { name: "Line of defence", look: "force-dome", shape: "square", size: 30, width: 1 },
+  // The fourth-level mage spells. Tentacles "SL*5m2" (20 m², a square 4.5 m a side); Dig's first
+  // hole "SL*2m3" (2 m a side; it's still there when the digging ends); Blacksphere's 3 m globe,
+  // "2*SP+2d4 rds". Ward's, Proof against Teleportation's and Turn Elemental's areas show nothing,
+  // so they're marked, round the caster: "SP*5m2" (25 m², 5 m a side), a 10 m sphere, a 20 m radius.
+  { name: "Tentacles", look: "tentacles", shape: "square", size: 4.5 },
+  { name: "Dig", look: "pit", shape: "square", size: 2 },
+  { name: "Blacksphere", look: "black-sphere", shape: "circle", size: 3, spRounds: { level: 4, times: 2, plus: 5 } },
+  { name: "Ward", look: "marked", shape: "square", size: 5, self: true },
+  { name: "Proof against Teleportation", look: "marked", shape: "circle", size: 10, self: true },
+  { name: "Turn Elemental", look: "marked", shape: "circle", size: 20, self: true, spRounds: { level: 4, times: 1, plus: 2.5 } },
 ];
 
 /**
@@ -263,6 +348,8 @@ export const CONJURED_SPELLS: ZoneSpell[] = [
   { name: "Moonbridge", look: "bridge", shape: "square", size: 9, width: 1.5 },
   { name: "Shimmering Stairs", look: "bridge", shape: "square", size: 6, width: 1.5 },
   { name: "Plant Door", look: "path", shape: "square", size: 9, width: 1.5 },
+  // "A magical quill pen that appears beside the caster and begins writing."
+  { name: "Mystic Record", look: "quill", shape: "circle", size: 0.4 },
 ];
 
 export function zoneSpell(name: string): ZoneSpell | undefined {
@@ -278,6 +365,10 @@ export interface TokenSpell {
   /** Rounds it lasts at its own level, where the sheets give rounds; more for each level above. */
   rounds?: number;
   roundsPerLevel?: number;
+  /** Rounds it lasts from the spell points it's cast with, where the sheets give it so. */
+  spRounds?: SpRounds;
+  /** On the caster themself: cast as a character, a click anywhere puts it on their token. */
+  self?: boolean;
 }
 
 /**
@@ -330,6 +421,16 @@ export const TOKEN_SPELLS: TokenSpell[] = [
   { name: "Blink", look: "blink", color: "#b48cff" },
   { name: "Shadow Blink", look: "blink", color: "#5a3a8a" },
   { name: "Haste", look: "haste", color: "#ffe066" },
+  // The fourth-level mage spells. Bands of Ice binds in ice; Magic Mantle is a close shell; a
+  // magic weapon glows violet (neither fire nor ice); Wraithform is see-through; Watery Form a
+  // puddle; Contagion's boils and blotches show; Invisible Claw's claw doesn't, but its strikes do.
+  { name: "Bands of Ice", look: "held", color: "#a8e4ff" },
+  { name: "Magic Mantle", look: "shell", color: "#c4b0ff", self: true, spRounds: { level: 4, times: 1, plus: 2 } },
+  { name: "Magic Weapon", look: "weapon", color: "#b8a0ff" },
+  { name: "Wraithform", look: "spectral", color: "#cfd6e0", self: true },
+  { name: "Watery Form", look: "puddle", color: "#4a90c8", self: true },
+  { name: "Contagion", look: "sickly", color: "#8fae3a" },
+  { name: "Invisible Claw", look: "clawed", color: "#d8d0ff", spRounds: { level: 4, times: 1, plus: 2 } },
 ];
 
 export function tokenSpell(name: string): TokenSpell | undefined {
@@ -407,7 +508,15 @@ export function castList(c: Pick<Character, "spells" | "prayed" | "prayedToday">
     for (const name of names) {
       if (!name || seen.has(name)) continue;
       seen.add(name);
-      out.push({ name, onMap: shown.length > 0, sheet: s, prayer, left: prayer ? (prayedOnSheet(c, s.name) ?? c.prayed?.[s.name] ?? 0) : 0, locked, raise: s.sp.includes("+") });
+      out.push({
+        name,
+        onMap: shown.length > 0,
+        sheet: s,
+        prayer,
+        left: prayer ? (prayedOnSheet(c, s.name) ?? c.prayed?.[s.name] ?? 0) : 0,
+        locked,
+        raise: s.sp.includes("+"),
+      });
     }
   }
   return out.sort((a, b) => Number(a.locked) - Number(b.locked) || (a.sheet.level ?? 99) - (b.sheet.level ?? 99) || a.name.localeCompare(b.name));
@@ -438,6 +547,9 @@ export function cleanFx(raw: unknown): FxEvent | null {
     ...(finite(e.spread) && e.spread > 0 && e.spread <= 360 ? { spread: e.spread } : {}),
     ...(typeof e.color === "string" && FX_COLOR.test(e.color) ? { color: e.color } : {}),
     seed: (e.seed as number) >>> 0,
+    // A sign's token (only those who see it see the sign), and a secret one (only the GM's).
+    ...(isSignLook(e.look) && isId(e.on) ? { on: e.on } : {}),
+    ...(e.gm === true ? { gm: true as const } : {}),
   };
 }
 
@@ -453,9 +565,14 @@ export function sizeAt(size: number | undefined, perLevel: number | undefined, a
 
 /**
  * How many rounds a spell that stays lasts, cast `above` levels above its own, where the sheets give
- * it in rounds; null (until it's ended) where they don't.
+ * it in rounds; null (until it's ended) where they don't. One that goes by its spell points ("SP+2
+ * rounds") takes the points of the level it's cast at: Magic Mantle at 4 (5 SP) lasts 7, at 5 (8 SP) 10.
  */
 export function roundsAt(name: string, above: number): number | null {
   const s = zoneSpell(name) ?? tokenSpell(name);
+  if (s?.spRounds) {
+    const { level, times, plus } = s.spRounds;
+    return Math.round(times * COST_BY_LEVEL[Math.min(9, level + Math.max(0, above))] + plus);
+  }
   return s?.rounds ? s.rounds + (s.roundsPerLevel ?? 0) * Math.max(0, above) : null;
 }

@@ -70,7 +70,7 @@ import {
 import type { DoorHit, DoorRef, EditResult, Side, StampHit, StampRef, WallDraw } from "./build";
 import { BUILD_TOASTS, DUPLICATE_OFFSETS, HEX_TOAST, TOUCH_HINTS, WheelSteps, isMacPlatform, pickUnder, wheelIntent } from "./buildInput";
 import { SCATTER_BRUSHES, scatterDab } from "./scatter";
-import { FX_LOOKS, isFxLook, sizeAt, spellFx, tokenSpell, zoneSpell } from "../../shared/spellfx";
+import { FX_LOOKS, isFxLook, isSignLook, sizeAt, spellFx, tokenSpell, zoneSpell } from "../../shared/spellfx";
 import { ZONE_LOOKS, isZoneLook, spellLookMoves, type TokenLook } from "../../shared/zones";
 import { drawZone, rgba, seedOf, zoneOf, type Zone } from "./zonefx";
 import { AFTER_IMAGE_MS, blinkFade, drawTokenLook, flyLift, tokenLookLayer, type OnToken } from "./tokenfx";
@@ -433,6 +433,8 @@ export class Board implements BoardApi {
   private airFx = new Konva.Shape({ listening: false, sceneFunc: (ctx) => this.drawZones(native(ctx), "air") });
   /** Keeps the token layer drawing while a moving spell (fog, vines, water, a flyer...) is on the map. */
   private zoneAnim: Konva.Animation;
+  /** A sign was playing at the last frame (drawn with the tokens, whose layer is drawn again for it). */
+  private signsDrawn = false;
   /** When the moving spells were last drawn. */
   private zoneFrameAt = 0;
   /** A spell that moves is on the map (one of the drawings last rendered). */
@@ -1448,10 +1450,10 @@ export class Board implements BoardApi {
         key: `cast:${f.t0}:${f.seed}`,
         level: "mid",
         bounds: castBounds(f.a, f.b, f.r, cell),
-        // A burst swells as a sphere; a bolt flies at chest height.
+        // A burst swells as a sphere; a bolt flies at chest height; a sign rises round a figure.
         volume: castVolume(f.look, f.a, f.b, f.r, cell),
-        // The flat map draws a spell being cast over the fog too.
-        mask: false,
+        // The flat map draws a spell being cast over the fog too, but for a sign.
+        mask: isSignLook(f.look),
         moving: true,
         draw: (c, t, px) => void drawFx(c, f, t, px),
       });
@@ -1504,7 +1506,8 @@ export class Board implements BoardApi {
         color: t.color,
         label: t.label,
         opacity: n.group.opacity(),
-        flat: t.layer === "prop",
+        // A prop lies on the ground, and so does someone in Watery Form (a puddle).
+        flat: t.layer === "prop" || !!with_("puddle"),
         rotation: t.rotation,
         lifted: !!n.lifted,
         tree: !!with_("treeform"),
@@ -2208,6 +2211,8 @@ export class Board implements BoardApi {
     g.add(body);
     // Spectral: see-through. Flying: the picture floats above its place (its shadow stays below).
     if (looks.has("spectral")) body.opacity(0.55);
+    // Watery Form: a puddle (drawn over it), the token faint under it.
+    if (looks.has("puddle")) body.opacity(0.2);
     const flyer = spells.find((d) => d.fx === "flying");
     if (flyer) {
       n.lifted = { body, seed: seedOf(flyer.id) };
@@ -3303,6 +3308,10 @@ export class Board implements BoardApi {
     }
     this.fxPlays = this.fxPlays.filter((f) => now - f.t0 < fxDuration(f.look));
     if (this.fxPlays.length) active = true;
+    // Signs are drawn with the tokens: their layer again while one plays, and once more when it's gone.
+    const signs = this.fxPlays.some((f) => isSignLook(f.look));
+    if (signs || this.signsDrawn) this.tokenLayer.batchDraw();
+    this.signsDrawn = signs;
     const wall = Date.now();
     let rulersChanged = false;
     for (const [id, r] of this.remoteRulers) {
@@ -3432,6 +3441,14 @@ export class Board implements BoardApi {
     const now = performance.now();
     const px = 1 / this.stage.scaleX();
     const gmView = this.isGm && !this.room.state.fogOpts.preview;
+    // Over the tokens: spells on them, and signs (a divination's eye, a charm's spiral...), under the
+    // zones over them, so fog, darkness and a black sphere hide them as they hide the tokens (and so
+    // do the fog of war and the dark). Under the tokens: the ground's zones, then a flyer's shadow and
+    // copies of a token over them.
+    if (layer === "air") {
+      this.drawTokenLooks(c, layer, now, px);
+      for (const f of this.fxPlays) if (isSignLook(f.look)) drawFx(c, f, now, px);
+    }
     for (const n of this.drawings.values()) {
       const d = n.item;
       if (!isZoneLook(d?.fx) || ZONE_LOOKS[d.fx].layer !== layer || !n.shape.visible()) continue;
@@ -3444,7 +3461,7 @@ export class Board implements BoardApi {
       drawZone(c, zoneOf(d.fx, d.shape, pts, seedOf(d.id), d.color, d.spell), now, scene.grid.size, px, gmView);
       c.restore();
     }
-    this.drawTokenLooks(c, layer, now, px);
+    if (layer === "ground") this.drawTokenLooks(c, layer, now, px);
   }
 
   /** The spells on tokens of one layer, each on its token as the token is now (dragged too). */
@@ -3568,6 +3585,7 @@ export class Board implements BoardApi {
       fx: spell.look,
       spell: spell.name,
       on: t.id,
+      ...(this.secretCast() ? { hidden: true } : {}),
     };
     const rounds = castRounds(this.room, spell.name);
     if (rounds) item.rounds = rounds;
@@ -3599,8 +3617,10 @@ export class Board implements BoardApi {
     // Cast as a character at a higher level: the size that level gives.
     const size = sizeAt(spell.size, spell.perLevel, castRaise(this.room, name));
     let points: number[];
+    // Round the caster ("extends out from the caster"), cast as a character: centred on their token.
+    const centre = spell.self ? this.casterPoint() : null;
     if (spell.shape === "circle") {
-      const c = dragged ? start : end;
+      const c = centre ?? (dragged ? start : end);
       const r = Math.max(cell * 0.25, dragged ? Math.hypot(end.x - start.x, end.y - start.y) : this.spellReach(size));
       points = [c.x - r, c.y - r, c.x + r, c.y + r];
     } else if (dragged) {
@@ -3611,7 +3631,8 @@ export class Board implements BoardApi {
       // A click: the spell's own size, a bridge lying across the map.
       const h = Math.max(cell * 0.25, this.spellReach(size) / 2);
       const w = spell.width ? Math.max(cell * 0.25, this.spellReach(spell.width) / 2) : h;
-      points = [end.x - h, end.y - w, end.x + h, end.y + w];
+      const c = centre ?? end;
+      points = [c.x - h, c.y - w, c.x + h, c.y + w];
     }
     const item: DrawingItem = {
       id: randomId(12),
@@ -3626,6 +3647,7 @@ export class Board implements BoardApi {
       fill: false,
       fx: spell.look,
       spell: spell.name,
+      ...(this.secretCast() ? { hidden: true } : {}),
     };
     const rounds = castRounds(this.room, spell.name);
     if (rounds) item.rounds = rounds;
@@ -3642,9 +3664,11 @@ export class Board implements BoardApi {
   /**
    * The Spells tool, let go: the picked spell plays here and on everyone's screen. A burst goes
    * where it was let go; a cone points from the caster towards it; a bolt or a jump goes from
-   * the caster to it.
+   * the caster to it. A sign shows where it was let go, on the token there (`target`), or on the
+   * caster's own for a spell on themself; only those who see that token see it. Cast in secret,
+   * only the GM sees it.
    */
-  private castSpell(start: Point, end: Point): boolean {
+  private castSpell(start: Point, end: Point, target?: string): boolean {
     const scene = this.renderedScene;
     const name = this.room.state.spellOpts.spell;
     if (zoneSpell(name)) return this.placeZone(name, start, end);
@@ -3660,18 +3684,24 @@ export class Board implements BoardApi {
       return false;
     }
     const round = (v: number) => Math.round(v * 100) / 100;
-    const area = cast === "burst" || cast === "strike";
-    const a = area ? end : from;
+    // A sign on the caster themself (Detect Scrying, Wizard Sight...), cast as a character: on their token.
+    const self = spell.self ? this.casterToken() : null;
+    const at = self ? { x: self.x, y: self.y } : end;
+    const on = self?.id ?? target;
+    const area = cast === "burst" || cast === "strike" || cast === "sign";
+    const a = area ? at : from;
     const fx: Extract<Ephemeral, { k: "fx" }> = {
       k: "fx",
       sceneId: scene.id,
       look: spell.look,
       a: [round(a.x), round(a.y)],
-      b: [round(end.x), round(end.y)],
+      b: [round(at.x), round(at.y)],
       r: round(this.spellReach(sizeAt(spell.size, spell.perLevel, castRaise(this.room, name)))),
       ...(spell.spread ? { spread: spell.spread } : {}),
       ...(spell.color ? { color: spell.color } : {}),
       seed: Math.floor(Math.random() * 2 ** 31),
+      ...(cast === "sign" && on ? { on } : {}),
+      ...(this.secretCast() ? { gm: true as const } : {}),
     };
     this.playFx(fx);
     this.room.sendEph(fx);
@@ -3685,10 +3715,29 @@ export class Board implements BoardApi {
     return n?.item && n.group.visible() ? n.group.position() : null;
   }
 
+  /** The token of the character a spell is cast as, where it is now, when it's on this scene and shows here. */
+  private casterToken(): TokenItem | null {
+    const id = this.room.state.spellOpts.caster;
+    const n = id ? this.tokens.get(id) : undefined;
+    if (!n?.item || !n.group.visible()) return null;
+    const p = n.group.position();
+    return { ...n.item, x: p.x, y: p.y };
+  }
+
+  /** The GM casting in secret (the Spells bar's Secret): only the GM sees it. */
+  private secretCast(): boolean {
+    return this.isGm && !!this.room.state.spellOpts.secret;
+  }
+
   /** Starts an effect playing here. */
   private playFx(e: Extract<Ephemeral, { k: "fx" }>): void {
     const grid = this.renderedScene?.grid;
     if (!grid || !isFxLook(e.look) || this.fxPlays.length > 40) return;
+    // A sign on a token this page doesn't show (hidden, unseen, gone): not shown either.
+    if (e.on) {
+      const n = this.tokens.get(e.on);
+      if (!n?.item || !n.group.visible() || n.gone) return;
+    }
     this.fxPlays.push({
       look: e.look,
       a: { x: e.a[0], y: e.a[1] },
@@ -3708,7 +3757,8 @@ export class Board implements BoardApi {
   private drawSpells(c: CanvasRenderingContext2D): void {
     const now = performance.now();
     const px = 1 / this.stage.scaleX();
-    for (const f of this.fxPlays) drawFx(c, f, now, px);
+    // (Signs are drawn over the tokens, under the fog and the dark: drawZones.)
+    for (const f of this.fxPlays) if (!isSignLook(f.look)) drawFx(c, f, now, px);
     this.drawPartyLanding(c, px);
     const s = this.room.state;
     if (s.tool !== "spell" || this.room.display) return;
@@ -3727,8 +3777,11 @@ export class Board implements BoardApi {
       c.stroke();
       c.restore();
     }
-    if (tokenSpell(s.spellOpts.spell)) {
-      const n = at ? this.tokens.get(this.tokenAt(at)?.id ?? "") : undefined;
+    const onToken = tokenSpell(s.spellOpts.spell);
+    if (onToken) {
+      // On the caster themself (Magic Mantle...), cast as a character: their token, wherever the pointer is.
+      const self = onToken.self && caster ? this.tokens.get(s.spellOpts.caster ?? "") : undefined;
+      const n = self ?? (at ? this.tokens.get(this.tokenAt(at)?.id ?? "") : undefined);
       if (!n?.item) return;
       c.save();
       c.setLineDash([8 * px, 6 * px]);
@@ -3745,6 +3798,8 @@ export class Board implements BoardApi {
       const cell = this.renderedScene?.grid.size ?? 70;
       const color = s.me?.color ?? "#ffffff";
       const dragged = aiming && Math.hypot(at.x - aiming.start.x, at.y - aiming.start.y) > cell * 0.3;
+      // Round the caster (Ward, Turn Elemental...), cast as a character: centred on their token.
+      const centre = zone.self ? caster : null;
       c.save();
       c.setLineDash([8 * px, 6 * px]);
       c.lineWidth = 2 * px;
@@ -3752,14 +3807,15 @@ export class Board implements BoardApi {
       c.fillStyle = hexToRgba(color, 0.12);
       c.beginPath();
       if (zone.shape === "circle") {
-        const ctr = dragged ? aiming.start : at;
+        const ctr = centre ?? (dragged ? aiming.start : at);
         c.arc(ctr.x, ctr.y, dragged ? Math.hypot(at.x - aiming.start.x, at.y - aiming.start.y) : this.spellReach(sizeAt(zone.size, zone.perLevel, castRaise(this.room, zone.name))), 0, Math.PI * 2);
       } else if (dragged) {
         c.rect(aiming.start.x, aiming.start.y, at.x - aiming.start.x, at.y - aiming.start.y);
       } else {
         const h = this.spellReach(sizeAt(zone.size, zone.perLevel, castRaise(this.room, zone.name))) / 2;
         const w = zone.width ? this.spellReach(zone.width) / 2 : h;
-        c.rect(at.x - h, at.y - w, 2 * h, 2 * w);
+        const ctr = centre ?? at;
+        c.rect(ctr.x - h, ctr.y - w, 2 * h, 2 * w);
       }
       c.fill();
       c.stroke();
@@ -3776,7 +3832,16 @@ export class Board implements BoardApi {
     c.lineWidth = 2 * px;
     c.strokeStyle = color;
     c.fillStyle = hexToRgba(color, 0.12);
-    if (cast === "burst" || cast === "strike") {
+    if (cast === "sign") {
+      // A ring round where it'll show: the caster's token for a spell on themself, else the token under the pointer, or the spot.
+      const own = spell.self && caster ? this.tokens.get(s.spellOpts.caster ?? "") : undefined;
+      const n = own ?? this.tokens.get(this.tokenAt(at)?.id ?? "");
+      const p = n?.item ? n.group.position() : at;
+      const r = n?.item ? ((n.item.size * n.cell) / 2) * 1.2 : Math.max(reach, 6 * px);
+      c.beginPath();
+      c.arc(p.x, p.y, r, 0, Math.PI * 2);
+      c.stroke();
+    } else if (cast === "burst" || cast === "strike") {
       c.beginPath();
       c.arc(at.x, at.y, Math.max(reach, 6 * px), 0, Math.PI * 2);
       c.fill();
@@ -5941,7 +6006,9 @@ export class Board implements BoardApi {
         return;
       case "spell": {
         const name = this.room.state.spellOpts.spell;
-        const target = tokenSpell(name) ? this.tokenAt(world) : null;
+        // A spell on the caster themself (Magic Mantle, Wraithform...), cast as a character: on their token, wherever the click is.
+        const onToken = tokenSpell(name);
+        const target = onToken ? ((onToken.self ? this.casterToken() : null) ?? this.tokenAt(world)) : null;
         // Cast as a character (from their card's Spells list): a spell needs a prayer left (if it
         // has to be prayed for) and the spell points, and casting it uses them up. Ending one on a
         // token (clicked again) doesn't.
@@ -5951,9 +6018,9 @@ export class Board implements BoardApi {
         if (why) this.room.toast(why, "error");
         else if (tokenSpell(name)) cast = this.spellOnToken(target);
         else {
-          // Aimed at a token let go over: its middle.
+          // Aimed at a token let go over: its middle (and a sign is on it).
           const hit = this.pickAt(this.localPos(e));
-          cast = this.castSpell(g.start, hit?.kind === "token" ? { x: hit.x, y: hit.y } : world);
+          cast = hit?.kind === "token" ? this.castSpell(g.start, { x: hit.x, y: hit.y }, hit.id) : this.castSpell(g.start, world);
         }
         if (cast && as) {
           const lasting = zoneSpell(name) || tokenSpell(name) ? castRounds(this.room, name) : null;

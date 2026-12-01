@@ -1,7 +1,8 @@
 // Spells on tokens (a drawing with a token's look and `on`), as the board draws them each frame on
 // the token they're on, wherever it is: a glowing outline, a shell, a burning or icy weapon, a
 // red-hot glow, binding rings, a buzzing swarm, a ghostly glow and after-image, the shimmer of
-// an unseen token, a flyer's shadow, mirror images, a blur, a blink, haste's speed. In map
+// an unseen token, a flyer's shadow, mirror images, a blur, a blink, haste's speed, an unseen
+// claw's slashes, a sickness's blotches, a puddle of water. In map
 // pixels, sized by the token; their details drawn
 // from a seed (the drawing's id), so every screen shows the same. What a look does to the token
 // itself (unseen, see-through, lifted, a tree) the board does when it builds the token.
@@ -76,6 +77,13 @@ function icy(hex: string): boolean {
   return (n & 255) > ((n >> 16) & 255);
 }
 
+/** Whether a colour is violet (red and blue over green): a magic weapon's, neither fire nor ice. */
+export function arcane(hex: string): boolean {
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  return r > g && b > g + 40;
+}
+
 function circle(c: CanvasRenderingContext2D, x: number, y: number, r: number): void {
   c.beginPath();
   c.arc(x, y, Math.max(0, r), 0, Math.PI * 2);
@@ -144,8 +152,9 @@ export function drawTokenLook(c: CanvasRenderingContext2D, t: OnToken, now: numb
       break;
     }
     case "weapon": {
-      // A blade held at the token's right, flames (or frost) flickering along it.
-      const ice = icy(color);
+      // A blade held at the token's right, flames (or frost, or a magic weapon's violet sparks) flickering along it.
+      const magic = arcane(color);
+      const ice = !magic && icy(color);
       const hx = x + r * 0.82, hy = y + r * 0.5;
       const a = -1.15;
       const len = r * 1.1;
@@ -159,7 +168,7 @@ export function drawTokenLook(c: CanvasRenderingContext2D, t: OnToken, now: numb
       c.lineTo(hx + ux * len * 0.92 - nx * w * 0.6, hy + uy * len * 0.92 - ny * w * 0.6);
       c.lineTo(hx - nx * w, hy - ny * w);
       c.closePath();
-      c.fillStyle = ice ? "#dff6ff" : "#d8dee6";
+      c.fillStyle = magic ? "#ece6ff" : ice ? "#dff6ff" : "#d8dee6";
       c.fill();
       c.strokeStyle = "rgba(40, 44, 52, 0.8)";
       c.lineWidth = Math.max(px * 0.8, r * 0.015);
@@ -181,10 +190,10 @@ export function drawTokenLook(c: CanvasRenderingContext2D, t: OnToken, now: numb
         const life = (now / speed + rand()) % 1;
         const bx = hx + ux * len * u + nx * w * (rand() * 2 - 1);
         const by = hy + uy * len * u + ny * w * (rand() * 2 - 1);
-        const size = r * (ice ? 0.07 : 0.12) * (1 - life * 0.7);
-        const rise = life * r * (ice ? 0.12 : 0.4);
-        const col = ice ? (life < 0.5 ? "#f2fdff" : color) : life < 0.3 ? "#ffe066" : life < 0.65 ? color : "#c0301a";
-        c.fillStyle = rgba(col, (1 - life) * (ice ? 0.9 : 0.75));
+        const size = r * (ice || magic ? 0.07 : 0.12) * (1 - life * 0.7);
+        const rise = life * r * (ice ? 0.12 : magic ? 0.25 : 0.4);
+        const col = magic ? (life < 0.4 ? "#ffffff" : color) : ice ? (life < 0.5 ? "#f2fdff" : color) : life < 0.3 ? "#ffe066" : life < 0.65 ? color : "#c0301a";
+        c.fillStyle = rgba(col, (1 - life) * (ice || magic ? 0.9 : 0.75));
         circle(c, bx + Math.sin(now / 120 + i) * r * 0.02, by - rise, size);
         c.fill();
       }
@@ -357,6 +366,103 @@ export function drawTokenLook(c: CanvasRenderingContext2D, t: OnToken, now: numb
         c.arc(x, y, r * 1.1, a, a + 0.9);
         c.stroke();
       }
+      break;
+    }
+    case "clawed": {
+      // An unseen claw: nothing there, but every second and a half three slashes rake across the
+      // token, each time from another side, and fade to faint marks until the next.
+      const period = 1500;
+      const at = now + (t.seed % period);
+      const strike = Math.floor(at / period);
+      const p = (at % period) / period;
+      const sweep = Math.min(1, p / 0.12);
+      const fade = p < 0.12 ? 1 : Math.max(0.3, 1 - (p - 0.12) / 0.43);
+      const ang = seeded(t.seed + strike * 7919)() * Math.PI * 2;
+      const ux = Math.cos(ang), uy = Math.sin(ang);
+      const nx = -uy, ny = ux;
+      c.lineCap = "round";
+      for (let k = -1; k <= 1; k++) {
+        const off = k * r * 0.28;
+        const half = r * (0.75 - Math.abs(k) * 0.15);
+        const sx = x + nx * off - ux * half, sy = y + ny * off - uy * half;
+        const ex = sx + ux * 2 * half * sweep, ey = sy + uy * 2 * half * sweep;
+        // A dark edge under each, so they show on a light picture as on a dark one.
+        c.beginPath();
+        c.moveTo(sx, sy);
+        c.lineTo(ex, ey);
+        c.strokeStyle = rgba("#1e1430", 0.5 * fade);
+        c.lineWidth = Math.max(1.5 * px, r * 0.17);
+        c.stroke();
+        c.strokeStyle = rgba(color, 0.75 * fade);
+        c.lineWidth = Math.max(px, r * 0.11);
+        c.stroke();
+        c.strokeStyle = rgba("#ffffff", 0.9 * fade);
+        c.lineWidth = Math.max(px, r * 0.04);
+        c.stroke();
+      }
+      break;
+    }
+    case "sickly": {
+      // Boils and blotches: a sickly tint over the token, darker blotches on it, a faint green rim.
+      c.fillStyle = rgba(color, 0.22);
+      circle(c, x, y, r * 0.95);
+      c.fill();
+      const rand = seeded(t.seed);
+      for (let i = 0; i < 9; i++) {
+        const a = rand() * Math.PI * 2;
+        const d = r * 0.75 * Math.sqrt(rand());
+        const k = r * (0.07 + 0.08 * rand());
+        c.fillStyle = rgba(i % 3 ? "#6a7a1a" : "#a04a3a", 0.55);
+        c.beginPath();
+        c.ellipse(x + Math.cos(a) * d, y + Math.sin(a) * d, k, k * (0.6 + 0.4 * rand()), rand() * 3, 0, Math.PI * 2);
+        c.fill();
+      }
+      circle(c, x, y, r * 0.98);
+      c.strokeStyle = rgba(color, 0.6);
+      c.lineWidth = Math.max(px, r * 0.05);
+      c.stroke();
+      break;
+    }
+    case "puddle": {
+      // Watery Form: the token is a puddle (the board fades its picture), rippling as it moves.
+      const rand = seeded(t.seed);
+      const bumps = Array.from({ length: 9 }, () => 0.9 + 0.2 * rand());
+      c.beginPath();
+      for (let i = 0; i <= 36; i++) {
+        const u = i / 36;
+        const a = u * Math.PI * 2;
+        const f = u * 9;
+        const j = Math.floor(f) % 9;
+        const k = bumps[j] + (bumps[(j + 1) % 9] - bumps[j]) * (f - Math.floor(f));
+        const rr = r * 1.02 * k * (1 + 0.02 * Math.sin(now / 400 + i));
+        if (i) c.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr * 0.92);
+        else c.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr * 0.92);
+      }
+      c.closePath();
+      const g = c.createRadialGradient(x - r * 0.25, y - r * 0.25, 0, x, y, r * 1.1);
+      g.addColorStop(0, rgba("#bfe4ff", 0.75));
+      g.addColorStop(0.5, rgba(color, 0.78));
+      g.addColorStop(1, rgba(color, 0.6));
+      c.fillStyle = g;
+      c.fill();
+      c.strokeStyle = rgba("#dff2ff", 0.6);
+      c.lineWidth = Math.max(px, r * 0.03);
+      c.stroke();
+      c.save();
+      c.clip();
+      for (let k = 0; k < 3; k++) {
+        const ph = (now / 1600 + k / 3 + (t.seed % 100) / 100) % 1;
+        c.strokeStyle = rgba("#e8f6ff", 0.55 * (1 - ph));
+        c.lineWidth = Math.max(px, r * 0.025);
+        c.beginPath();
+        c.ellipse(x, y, r * ph, r * ph * 0.85, 0, 0, Math.PI * 2);
+        c.stroke();
+      }
+      c.restore();
+      c.fillStyle = "rgba(255, 255, 255, 0.7)";
+      c.beginPath();
+      c.ellipse(x - r * 0.4, y - r * 0.38, r * 0.14, r * 0.05, -0.6, 0, Math.PI * 2);
+      c.fill();
       break;
     }
     case "treeform":

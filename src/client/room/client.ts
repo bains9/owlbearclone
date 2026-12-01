@@ -202,6 +202,8 @@ export interface RoomState {
     level?: number | null;
     /** How many rounds a spell left on the map lasts, as chosen for it (null: until it's ended). */
     lasts?: { spell: string; rounds: number | null } | null;
+    /** The GM casting in secret: only the GM sees it (an effect plays on their screen alone; a spell that stays is hidden). */
+    secret?: boolean;
   };
   /**
    * Set while the GM is lining the grid up by drawing a box on the map: how many

@@ -30,9 +30,10 @@ import type {
  * objects in a chunk. 7: spells on tokens, and conjured things (zones.ts lookVersion). 8: the
  * rest of the spell looks (lookVersion, and spellfx.ts fxVersion for effects played once).
  * 9: windows in built walls (a chunk's edges "g" and "G"). 10: each built wall's own look
- * (a chunk's wt and wpal).
+ * (a chunk's wt and wpal). 11: the fourth-level mage spells' looks (signs, a fan of dread,
+ * tentacles, a black sphere, a quill, a claw's strikes, a sickness, a puddle).
  */
-export const PROTOCOL_VERSION = 10;
+export const PROTOCOL_VERSION = 11;
 
 /** What the measure tool draws: a plain ruler or a spell area template. */
 export type MeasureShape = "ruler" | TemplateShape;
@@ -50,7 +51,21 @@ export type Ephemeral =
    * middle) to b (the target, or where a cone points); r is a burst's radius or a cone's length,
    * spread a cone's width in degrees, and seed makes everyone see the same sparks.
    */
-  | { k: "fx"; sceneId: string; look: FxLook; a: [number, number]; b: [number, number]; r: number; spread?: number; color?: string; seed: number }
+  | {
+      k: "fx";
+      sceneId: string;
+      look: FxLook;
+      a: [number, number];
+      b: [number, number];
+      r: number;
+      spread?: number;
+      color?: string;
+      seed: number;
+      /** A sign's token: only those who see that token are sent it. */
+      on?: string;
+      /** Cast in secret by the GM: only the GM's pages are sent it. */
+      gm?: true;
+    }
   /**
    * GM only, to table displays: the part of the live scene the GM is looking at, as
    * [x, y, width, height] in map pixels, or null to show the whole scene.
