@@ -3,7 +3,7 @@
 // that every one can be made, that a browser wouldn't refuse what it's asked to do, and how they're shared.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GUIDE } from "../src/client/guide";
-import { BOLS, BWAH_BUILD, BWAH_FALL, BWAH_PHRASES, BWAH_SILENCE, CANTINA_CHORDS, CHANT_BASSES, CHANT_KEY, CANTINA_TUNE, DIES_IRAE, DIWALI_ALAAP, DIWALI_ANTARA, DIWALI_BEAT, DIWALI_END, DIWALI_GAT, DIWALI_SA, DIWALI_STHAYI, DIWALI_TAANS, DIWALI_TABLA, GREENSLEEVES, GREENSLEEVES_CHORDS, KYRIE, REQUIEM, SOUND_RECIPES, SOUND_TRIMS, TEENTAAL, THRONE_CHORDS, THRONE_TUNE, YAMAN, buildSound, buildSting, bwahScore, diwaliScore, readChant, readSargam, shepardVoice, soundsOf, swung } from "../src/client/soundEngine";
+import { BOLS, BWAH_BUILD, BWAH_FALL, BWAH_PHRASES, BWAH_SILENCE, CANTINA_CHORDS, CHANT_BASSES, CHANT_KEY, CANTINA_TUNE, DIES_IRAE, DIWALI_ALAAP, DIWALI_ANTARA, DIWALI_BEAT, DIWALI_END, DIWALI_GAT, DIWALI_SA, DIWALI_STHAYI, DIWALI_TAANS, DIWALI_TABLA, GREENSLEEVES, GREENSLEEVES_CHORDS, KYRIE, REQUIEM, SOUND_RECIPES, SOUND_TRIMS, TEENTAAL, THRONE_CHORDS, THRONE_TUNE, YAMAN, CRIT_SOUND_SECONDS, CRIT_TRIMS, buildCritSound, buildSound, buildSting, bwahScore, diwaliScore, readChant, readSargam, shepardVoice, soundsOf, swung } from "../src/client/soundEngine";
 import { DEFAULT_SETTINGS, GM_OWNER, sanitizeSettings } from "../src/shared/sanitize";
 import { MAX_SOUNDS, SOUNDS, SOUND_GROUPS, STINGS, isSting, sanitizeSounds, soundOption, withSound, withoutSound } from "../src/shared/sounds";
 
@@ -118,6 +118,10 @@ class FakeContext {
   }
   createDynamicsCompressor() {
     return Object.assign(new FakeNode(), { threshold: new FakeParam(), knee: new FakeParam(), ratio: new FakeParam(), attack: new FakeParam(), release: new FakeParam() });
+  }
+  createDelay(most = 1) {
+    if (!(most > 0) || most >= 180) throw new RangeError(`createDelay(${most})`);
+    return Object.assign(new FakeNode(), { delayTime: new FakeParam() });
   }
   createBufferSource() {
     return new FakeSource(this);
@@ -710,7 +714,7 @@ describe("on a device", () => {
       s.setRoomSounds({ rain: 1 });
       const [master, duck] = gains;
       // The rain goes through the duck; the hit doesn't, so it's never pushed down with the rest.
-      expect(gains[2]!.connected[0]).toBe(duck);
+      expect(gains[3]!.connected[0]).toBe(duck);
       const before = c.made.length;
       c.currentTime = 4;
       s.playSting("bwah");
@@ -781,6 +785,102 @@ describe("on a device", () => {
       s.playSting("bwah");
       await Promise.resolve();
       expect(c.made.length).toBeGreaterThan(10);
+    });
+  });
+
+  // CRIT! and FUMBLE! (critSplash.ts): the same level on every device, whatever its volume or mute.
+  describe("a natural 20 or 2", () => {
+    let gains: ReturnType<FakeContext["createGain"]>[];
+    let limiters: ReturnType<FakeContext["createDynamicsCompressor"]>[];
+    beforeEach(() => {
+      gains = [];
+      limiters = [];
+      vi.stubGlobal("AudioContext", function AudioContext() {
+        c = new FakeContext();
+        const gain = c.createGain.bind(c);
+        const limiter = c.createDynamicsCompressor.bind(c);
+        c.createGain = () => {
+          const g = gain();
+          gains.push(g);
+          return g;
+        };
+        c.createDynamicsCompressor = () => {
+          const l = limiter();
+          limiters.push(l);
+          return l;
+        };
+        return c;
+      });
+    });
+
+    it("plays at its own full level with this device muted and its volume at 0, never through them", async () => {
+      const s = await load();
+      s.setSoundVolume(0);
+      s.setSoundMuted(true);
+      s.playCritSound("hit");
+      const made = c.made.length;
+      expect(made).toBeGreaterThan(10);
+      s.playCritSound("fail");
+      expect(c.made.length).toBeGreaterThan(made + 5);
+      // The device's volume is 0, and nothing of the room's is playing.
+      const [master] = gains;
+      expect(master!.gain.value).toBe(0);
+      // Its own way out: a level, its own limiter, a ceiling, the speakers.
+      const level = gains.find((g) => g.gain.value === s.CRIT_LEVEL)!;
+      expect(level).toBeDefined();
+      const own = limiters.find((l) => level.connected[0] === l)!;
+      expect(own).toBeDefined();
+      const ceiling = own.connected[0] as ReturnType<FakeContext["createGain"]>;
+      expect(ceiling.gain.value).toBe(s.CRIT_CEILING);
+      expect(ceiling.connected[0]).toBe(c.destination);
+      // Both sounds go into it; none of it into the device's volume.
+      expect(gains.filter((g) => g.connected[0] === level)).toHaveLength(2);
+      expect(level.connected).not.toContain(master);
+      expect(s.CRIT_LEVEL * s.CRIT_CEILING).toBeLessThan(1);
+    });
+
+    it("what the room has on drops away under it and comes back, at whatever the GM set it to", async () => {
+      const s = await load();
+      s.setRoomSounds({ rain: 0.4 });
+      const [, duck, hush] = gains;
+      expect(duck!.connected[0]).toBe(hush);
+      c.currentTime = 3;
+      s.playCritSound("hit");
+      const targets = hush!.gain.events.filter((e) => e.kind === "target").map((e) => e.value);
+      expect(targets).toEqual([s.CRIT_HUSH, 1]);
+      // The room's own levels aren't touched.
+      expect(gains[3]!.gain.events.at(-1)?.value).toBe(0.4);
+    });
+
+    it("plays nothing before the page has had a click, and isn't late when it's allowed", async () => {
+      const s = await load();
+      vi.stubGlobal("navigator", { userActivation: { hasBeenActive: false } });
+      const before = c;
+      s.playCritSound("hit");
+      // Not even an audio context asked for.
+      expect(c).toBe(before);
+      expect(c.made).toHaveLength(0);
+      vi.stubGlobal("navigator", { userActivation: { hasBeenActive: true } });
+      s.playCritSound("hit");
+      expect(c).not.toBe(before);
+      expect(c.made.length).toBeGreaterThan(10);
+    });
+
+    it("each is made in the browser, under two seconds, asking nothing a browser would refuse", () => {
+      for (const kind of ["hit", "fail"] as const) {
+        const ctx = context();
+        const { done } = buildCritSound(kind, ctx, ctx.destination as unknown as AudioNode, 5);
+        expect(done - 5).toBeCloseTo(CRIT_SOUND_SECONDS[kind], 9);
+        expect(CRIT_SOUND_SECONDS[kind]).toBeLessThan(2);
+        expect(ctx.made.length).toBeGreaterThan(6);
+        for (const src of ctx.made) {
+          expect(src.startedAt).toBeGreaterThanOrEqual(5);
+          // Everything stops by itself (the noise loops have to be stopped), well inside its time.
+          if (src.loop || src.type) expect(src.stoppedAt, `${kind} ${src.type || "noise"}`).not.toBeNull();
+          if (src.stoppedAt !== null) expect(src.stoppedAt).toBeLessThanOrEqual(5 + CRIT_SOUND_SECONDS[kind]);
+        }
+        expect(CRIT_TRIMS[kind]).toBeGreaterThan(0);
+      }
     });
   });
 });
@@ -940,7 +1040,7 @@ describe("the page", () => {
   it("says so in What's new and the guide", () => {
     const news = GUIDE.find((s) => s.id === "whats-new")!;
     expect(news.intro).toContain("The latest updates came out on 1 December 2026.");
-    const part = news.parts[17];
+    const part = news.parts[18];
     expect(part.title).toContain("background sound");
     const words = [...part.steps, ...part.notes].join(" ");
     for (const label of ["**Sound**", "**Add**", "**Switch**", "**Stop all**", "**Your volume**"]) expect(words).toContain(label);

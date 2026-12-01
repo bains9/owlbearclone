@@ -136,7 +136,8 @@ interface DieMaterial {
 
 /**
  * What the library's box does for us (its own types aren't published). The dice it threw last, in
- * the notation's order, and what draws them, are its own: used only to fade a go not kept.
+ * the notation's order, and what draws them, are its own: used only to fade a go not kept, and to
+ * see when they've come to rest.
  */
 interface Box {
   initialize(): Promise<void>;
@@ -144,10 +145,52 @@ interface Box {
   setDimensions(): void;
   roll(notation: string): Promise<unknown>;
   clearDice(): void;
-  diceList?: { material: DieMaterial | DieMaterial[] }[];
+  diceList?: { material: DieMaterial | DieMaterial[]; body?: DieBody }[];
   renderer?: { render(scene: unknown, camera: unknown): void };
   scene?: unknown;
   camera?: unknown;
+}
+
+/** A thrown die's physics (cannon-es): asleep (2), slowing (1) or moving (0), and how fast. */
+interface DieBody {
+  sleepState?: number;
+  velocity?: { lengthSquared(): number };
+  angularVelocity?: { lengthSquared(): number };
+}
+
+/** Every die at rest for this long (ms) is the dice landed: the library itself waits most of a second more. */
+const SETTLE_MS = 250;
+/** At rest: asleep, or slowing and all but still (the library's "slowing" still lets a die slide a little). */
+const REST_SPEED = 20;
+
+function atRest(body: DieBody | undefined): boolean {
+  const state = body?.sleepState ?? 0;
+  if (state >= 2) return true;
+  if (state < 1) return false;
+  const speed = (body?.velocity?.lengthSquared() ?? 0) + (body?.angularVelocity?.lengthSquared() ?? 0);
+  return speed < REST_SPEED ** 2;
+}
+
+/**
+ * Resolves once every die of this throw has come to rest (as can be seen, before the library's own
+ * second of making sure), or at once when a newer roll takes the map from it; should the library's
+ * dice not say, after a while (the roll's own end is waited for too, whichever comes first).
+ */
+function settled(b: Box, before: ReadonlySet<unknown>, still: () => boolean): Promise<void> {
+  return new Promise((resolve) => {
+    let since = 0;
+    const start = performance.now();
+    const look = (now: number) => {
+      if (!still() || now - start > 15_000) return resolve();
+      const dice = b.diceList ?? [];
+      const resting = dice.length > 0 && dice.every((d) => !before.has(d) && atRest(d.body));
+      if (!resting) since = 0;
+      else if (!since) since = now;
+      else if (now - since >= SETTLE_MS) return resolve();
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
 }
 
 /** A go not kept fades to this much of its paint, over this long (ms), once the dice land. */
@@ -222,12 +265,19 @@ async function makeBox(el: HTMLElement): Promise<Box> {
  * Throws a roll's dice across `el` (the map), painted in its set. They stay where they land, as on
  * Roll20, until the map is clicked or someone rolls again, then fade. A new roll takes over from one
  * still rolling. Nothing happens when this device has them off, or the roll has no dice to throw; a
- * failure (no WebGL, say) only leaves them unthrown.
+ * failure (no WebGL, say) only leaves them unthrown. `landed` is called once, as the dice land (a
+ * CRIT! waits for it, critSplash.ts), or at once when they aren't thrown.
  */
-export async function throwDice(el: HTMLElement, m: Pick<ChatMessage, "roll" | "dice" | "color">): Promise<void> {
-  if (!m.roll || !loadDice3d()) return;
+export async function throwDice(el: HTMLElement, m: Pick<ChatMessage, "roll" | "dice" | "color">, landed?: () => void): Promise<void> {
+  let told = false;
+  const land = () => {
+    if (told) return;
+    told = true;
+    landed?.();
+  };
+  if (!m.roll || !loadDice3d()) return land();
   const notation = throwNotation(m.roll);
-  if (!notation) return;
+  if (!notation) return land();
   const mine = ++throwing;
   // The last roll's dice go: these take the map.
   letGo?.();
@@ -237,13 +287,19 @@ export async function throwDice(el: HTMLElement, m: Pick<ChatMessage, "roll" | "
       box = makeBox(el);
     }
     const b = await box;
-    if (mine !== throwing) return;
+    // A newer roll took the map before these were thrown.
+    if (mine !== throwing) return land();
     const theme = diceTheme(messageDice(m), m.color);
     await b.updateConfig({ theme_customColorset: { name: `tabletop-${++names}`, ...theme, texture: "none" } });
     el.classList.remove("fading");
     el.classList.add("showing");
     b.setDimensions();
-    await b.roll(notation);
+    const before = new Set(b.diceList ?? []);
+    const rolled = b.roll(notation);
+    await Promise.race([rolled, settled(b, before, () => mine === throwing)]);
+    land();
+    if (mine !== throwing) return;
+    await rolled;
     if (mine !== throwing) return;
     const notKept = notKeptDice(m.roll);
     if (notKept.length) await fadeDice(b, notKept, () => mine === throwing);
@@ -256,6 +312,7 @@ export async function throwDice(el: HTMLElement, m: Pick<ChatMessage, "roll" | "
     b.clearDice();
     el.classList.remove("showing", "fading");
   } catch (err) {
+    land();
     console.warn("The dice couldn't be thrown:", err);
     if (mine === throwing) el.classList.remove("showing", "fading");
     box = null;

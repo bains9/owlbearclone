@@ -227,6 +227,10 @@ export function SoundPanel() {
     <div class="panel-body sound-panel">
       <YourVolume />
       {muted && <p class="small muted">Off on this device, whatever the GM puts on.</p>}
+      <p class="small muted">
+        The sound of a <b>CRIT!</b> or <b>FUMBLE!</b> plays at full volume, whatever this says. Turn it off with <b>Crit and fumble splashes</b>,
+        under <b>Change your name or colour</b> in the chat.
+      </p>
       <div class="sound-head">
         <h3>Playing for everyone</h3>
         {gm && on.length > 0 && (

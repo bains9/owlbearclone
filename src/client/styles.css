@@ -5325,3 +5325,282 @@ kbd {
   bottom: 16px;
   z-index: 10;
 }
+
+/* CRIT! and FUMBLE! across the whole screen (CritSplash.tsx, critSplash.ts): over everything, in the way
+   of nothing. A natural 20 slams in red with a white flash, scanlines and a shake, then grows away; a
+   natural 2 drains the colour, its letters dropping in, drooping and falling off. 1.8 s and 1.9 s, as
+   critSplash.ts SPLASH_MS. With reduced motion: no flash, shake, zoom or falling, just a fade. */
+.crit-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  animation: crit-leave 0.35s ease-in 1.45s forwards;
+}
+/* The colour drains out of everything under it (on the splash itself: its fading makes it the
+   backdrop's limit, so a layer inside it would have nothing behind it to drain). */
+.crit-splash.crit-fail {
+  -webkit-backdrop-filter: grayscale(0.85) brightness(0.8);
+  backdrop-filter: grayscale(0.85) brightness(0.8);
+  animation:
+    fumble-drain 0.35s ease-out both,
+    crit-leave 0.3s ease-in 1.6s forwards;
+}
+.crit-splash * {
+  pointer-events: none;
+}
+.crit-back {
+  position: absolute;
+  inset: 0;
+  background:
+    repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.32) 0 2px, transparent 2px 4px),
+    radial-gradient(ellipse at center, transparent 25%, rgba(0, 0, 0, 0.6) 100%);
+  animation: crit-in 0.12s ease-out both;
+}
+.crit-hit .crit-back {
+  background-color: rgba(110, 0, 10, 0.3);
+}
+.crit-fail .crit-back {
+  background-color: rgba(44, 52, 14, 0.3);
+  animation-duration: 0.3s;
+}
+.crit-flash {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  opacity: 0;
+}
+.crit-hit .crit-flash {
+  animation: crit-flash 0.34s ease-out both;
+}
+.crit-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(6px, 1.8vh, 18px);
+  padding: 0 4vw;
+}
+.crit-hit .crit-body {
+  animation: crit-shake 0.42s linear 0.18s both;
+}
+.crit-word {
+  display: block;
+  width: min(92vw, calc(40vh * var(--ratio)));
+  height: auto;
+  overflow: visible;
+}
+.crit-hit .crit-word {
+  filter: drop-shadow(0 0 3vmin rgba(255, 36, 16, 0.6));
+  animation:
+    crit-slam 0.3s cubic-bezier(0.2, 0.7, 0.3, 1) both,
+    crit-grow 0.35s ease-in 1.45s forwards;
+}
+.crit-fail .crit-word {
+  filter: drop-shadow(0 0 2vmin rgba(0, 0, 0, 0.5));
+}
+.crit-fail .crit-letter {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation:
+    fumble-drop 0.4s cubic-bezier(0.3, 0.8, 0.4, 1) calc(var(--i) * 50ms) both,
+    fumble-droop 0.7s ease-in-out calc(0.55s + var(--i) * 30ms) forwards,
+    fumble-fall 0.45s cubic-bezier(0.55, 0, 0.9, 0.45) calc(1.3s + var(--i) * 45ms) forwards;
+}
+.crit-fail .crit-letter:nth-child(odd) {
+  --tilt: -6;
+}
+.crit-fail .crit-letter:nth-child(even) {
+  --tilt: 7;
+}
+.crit-who {
+  max-width: 92vw;
+  font: 800 clamp(15px, 2.6vw, 30px) / 1.15 ui-monospace, "Cascadia Mono", Consolas, "Courier New", monospace;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-align: center;
+  overflow-wrap: anywhere;
+  color: #fff;
+  text-shadow:
+    2px 0 #000,
+    -2px 0 #000,
+    0 2px #000,
+    0 -2px #000,
+    2px 2px #000,
+    -2px -2px #000,
+    2px -2px #000,
+    -2px 2px #000,
+    4px 4px 0 rgba(0, 0, 0, 0.55);
+  animation: crit-who-in 0.25s ease-out 0.3s both;
+}
+.crit-fail .crit-who {
+  color: #eef4a4;
+  animation-delay: 0.55s;
+}
+/* Said to a screen reader, not shown: the word is drawn. */
+.crit-say {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@keyframes crit-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes crit-leave {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes fumble-drain {
+  from {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+@keyframes crit-flash {
+  0% {
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes crit-slam {
+  0% {
+    transform: scale(3.2) rotate(-8deg);
+    opacity: 0;
+  }
+  55% {
+    transform: scale(0.9) rotate(1deg);
+    opacity: 1;
+  }
+  78% {
+    transform: scale(1.05) rotate(0deg);
+  }
+  100% {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes crit-grow {
+  to {
+    transform: scale(1.12);
+  }
+}
+@keyframes crit-shake {
+  0%,
+  100% {
+    transform: none;
+  }
+  10% {
+    transform: translate(-1.4vmin, 0.6vmin);
+  }
+  20% {
+    transform: translate(1.2vmin, -0.8vmin);
+  }
+  30% {
+    transform: translate(-1vmin, -0.4vmin);
+  }
+  40% {
+    transform: translate(0.9vmin, 0.7vmin);
+  }
+  50% {
+    transform: translate(-0.6vmin, 0.3vmin);
+  }
+  60% {
+    transform: translate(0.5vmin, -0.4vmin);
+  }
+  75% {
+    transform: translate(-0.3vmin, 0.2vmin);
+  }
+  90% {
+    transform: translate(0.15vmin, -0.1vmin);
+  }
+}
+@keyframes crit-who-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.8em);
+  }
+}
+@keyframes fumble-drop {
+  0% {
+    transform: translateY(-160%);
+    opacity: 0;
+  }
+  60% {
+    transform: translateY(5%) scaleY(0.84);
+    opacity: 1;
+  }
+  80% {
+    transform: translateY(-3%) scaleY(1.05);
+  }
+  100% {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes fumble-droop {
+  0% {
+    transform: none;
+  }
+  35% {
+    transform: rotate(calc(var(--tilt) * 1deg)) translateY(2%);
+  }
+  65% {
+    transform: rotate(calc(var(--tilt) * -0.4deg)) translateY(4%);
+  }
+  100% {
+    transform: rotate(calc(var(--tilt) * 1.5deg)) translateY(7%);
+  }
+}
+@keyframes fumble-fall {
+  0% {
+    transform: rotate(calc(var(--tilt) * 1.5deg)) translateY(7%);
+    opacity: 1;
+  }
+  100% {
+    transform: rotate(calc(var(--tilt) * 5deg)) translateY(420%);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .crit-splash,
+  .crit-splash.crit-fail {
+    animation: crit-calm 1.8s linear both;
+  }
+  .crit-splash.crit-fail {
+    animation-duration: 1.9s;
+  }
+  .crit-splash * {
+    animation: none !important;
+  }
+  .crit-flash {
+    display: none;
+  }
+}
+@keyframes crit-calm {
+  0% {
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}

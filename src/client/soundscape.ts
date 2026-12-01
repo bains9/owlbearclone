@@ -2,7 +2,7 @@
 // own volume. A browser plays only after a click on the page: until then the sound is held, the page
 // says so (ui/SoundPanel.tsx SoundHeldNotice), and the next click or key starts it.
 
-import { buildSound, buildSting, type RunningSound } from "./soundEngine";
+import { buildCritSound, buildSound, buildSting, type CritKind, type RunningSound } from "./soundEngine";
 import { STING_GAP_MS, type RoomSounds, type StingId } from "../shared/sounds";
 
 const VOLUME_KEY = "tabletop-sound-volume";
@@ -81,6 +81,10 @@ let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 /** What's playing goes through this, so it can drop away under a hit. */
 let duck: GainNode | null = null;
+/** And through this, so it can drop away under a CRIT! or FUMBLE! (playCritSound). */
+let hush: GainNode | null = null;
+/** Where a CRIT! or FUMBLE! goes out: its own level and limiter, not this device's volume. */
+let shout: AudioNode | null = null;
 let lastSting = -Infinity;
 let wanted: RoomSounds = {};
 const layers = new Map<string, Layer>();
@@ -107,7 +111,9 @@ function context(): AudioContext | null {
   master.connect(limiter).connect(ctx.destination);
   duck = ctx.createGain();
   duck.gain.value = 1;
-  duck.connect(master);
+  hush = ctx.createGain();
+  hush.gain.value = 1;
+  duck.connect(hush).connect(master);
   ctx.onstatechange = checkHeld;
   return ctx;
 }
@@ -268,4 +274,76 @@ export function setSoundMuted(muted: boolean): void {
   save(MUTED_KEY, muted ? "1" : "0");
   setState({ muted });
   apply();
+}
+
+/**
+ * The level a CRIT! or FUMBLE! plays at (soundEngine.ts buildCritSound, each trimmed to peak at full
+ * scale), the same on every device: loud and clear over voice chat, just under full scale.
+ */
+export const CRIT_LEVEL = 0.84;
+/** What the room has on drops to this under one, so the two together stay inside what speakers can play. */
+export const CRIT_HUSH = 0.2;
+
+/**
+ * After the limiter, which adds its own make-up gain and lets the very start of a hit through: so
+ * the loudest moment stays over a decibel under full scale (from renderings of both, in Chrome).
+ */
+export const CRIT_CEILING = 0.88;
+
+/**
+ * A CRIT! or FUMBLE!'s way out on any audio context (a page's, or an offline one rendering it): its
+ * own level and its own limiter, then the speakers. Never through this device's volume or mute.
+ */
+export function critOutput(c: BaseAudioContext): GainNode {
+  const limiter = c.createDynamicsCompressor();
+  limiter.threshold.value = -3;
+  limiter.knee.value = 0;
+  limiter.ratio.value = 20;
+  limiter.attack.value = 0.001;
+  limiter.release.value = 0.15;
+  const ceiling = c.createGain();
+  ceiling.gain.value = CRIT_CEILING;
+  limiter.connect(ceiling).connect(c.destination);
+  const level = c.createGain();
+  level.gain.value = CRIT_LEVEL;
+  level.connect(limiter);
+  return level;
+}
+
+/**
+ * A natural 20's or 2's sound (client/critSplash.ts), now, at its own fixed level: the same on every
+ * device, whatever this device's volume or mute, and whatever levels the GM gave the room's sounds.
+ * The splash's own switch (This device) is its only off. What the room has on drops away under it and
+ * comes back. A browser won't play anything until the page has had a click: until then it's skipped,
+ * and so is one the browser allows only too late to go with its splash.
+ */
+export function playCritSound(kind: CritKind): void {
+  const activation = (globalThis.navigator as { userActivation?: { hasBeenActive: boolean } } | undefined)?.userActivation;
+  if (activation && !activation.hasBeenActive) return;
+  const c = context();
+  if (!c) return;
+  if (c.state === "running") return fireCrit(c, kind);
+  const asked = Date.now();
+  c.resume().then(
+    () => {
+      if (c.state === "running" && Date.now() - asked < STING_WAIT_MS) fireCrit(c, kind);
+    },
+    () => {},
+  );
+}
+
+function fireCrit(c: AudioContext, kind: CritKind): void {
+  const now = c.currentTime;
+  shout ??= critOutput(c);
+  const gain = c.createGain();
+  gain.connect(shout);
+  const { done } = buildCritSound(kind, c, gain, now + 0.02);
+  if (hush) {
+    const h = hush.gain;
+    h.cancelScheduledValues(now);
+    h.setValueAtTime(h.value, now);
+    h.setTargetAtTime(CRIT_HUSH, now, 0.03);
+    h.setTargetAtTime(1, done - 0.4, 0.35);
+  }
+  setTimeout(() => gain.disconnect(), (done - now) * 1000 + 100);
 }

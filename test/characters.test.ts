@@ -204,9 +204,12 @@ describe("a character from their sheet", () => {
     expect(critOf(toHit([1, 1]))).toBe("fail");
     expect(critOf(toHit([10, 9]))).toBeNull();
     expect(critOf(toHit([1, 2]))).toBeNull();
-    // Not a roll to hit: damage, initiative, or a plain roll in the chat.
+    // Not a roll to hit: damage, or initiative.
     expect(critOf(toHit([10, 10], "Testa: Longbow damage"))).toBeNull();
-    expect(critOf(toHit([10, 10], ""))).toBeNull();
+    expect(critOf(toHit([10, 10], "Initiative"))).toBeNull();
+    // The chat's own 2d10 (its 2d10, Advantage and Disadvantage: no label) counts too, since 1 December 2026 (critSplash.test.ts).
+    expect(critOf(toHit([10, 10], ""))).toBe("hit");
+    expect(critOf(toHit([1, 1], ""))).toBe("fail");
     expect(critOf({ kind: "chat", text: "Testa: Longbow to hit" })).toBeNull();
     // Kept or dropped dice aren't the plain two d10.
     expect(critOf(toHit([1, 1], "Testa: Longbow to hit", [{ dropped: true }]))).toBeNull();
@@ -696,7 +699,7 @@ describe("in Tabletop", () => {
   });
 
   it("is in What's new and has a section of its own, which Room settings links to", async () => {
-    expect(GUIDE[0].parts[45].title).toBe("The party's own tokens, cards and rolls, from their character sheets (28 October 2026)");
+    expect(GUIDE[0].parts[46].title).toBe("The party's own tokens, cards and rolls, from their character sheets (28 October 2026)");
     expect(GUIDE[0].intro).toContain("The latest updates came out on 1 December 2026.");
     const section = GUIDE.find((s) => s.id === "character-sheets")!;
     expect(section.parts.map((p) => p.title)).toEqual(["Place your character", "A character's card", "A long rest, and a new day (GM)", "Initiative from the sheet", "Set up the character sheets (GM)", "A character's figure, or a picture of your own (GM)", "A character's dice"]);
@@ -704,7 +707,7 @@ describe("in Tabletop", () => {
   });
 
   it("leads What's new with the monk woman, under the names the figure list gives", () => {
-    const top = GUIDE[0].parts[3];
+    const top = GUIDE[0].parts[4];
     expect(top.title).toBe("GM: a monk woman for the party's tokens (30 November 2026)");
     const words = [...top.steps, ...top.notes].join("\n");
     for (const name of ["Monk (woman)", "Monk (man)"]) {

@@ -29,6 +29,8 @@ import { HandoutsPanel } from "./HandoutsPanel";
 import { NotesPanel } from "./NotesPanel";
 import { WideEdge, useNotesWide } from "./notesWide";
 import { loadDice3d, saveDice3d } from "../dice3d";
+import { loadCritSplash, saveCritSplash } from "../critSplash";
+import { CritSplash } from "./CritSplash";
 import { voiceLink } from "../room/voiceLink";
 import { navigate, noteArrival, takeArrival } from "../nav";
 import { followPictures } from "../party";
@@ -352,6 +354,10 @@ function RoomShell() {
           </Guard>
         )}
       </div>
+      {/* A natural 20 or 2, across the whole screen, panels and all (critSplash.ts). */}
+      <Guard name="the crit splash">
+        <CritSplash />
+      </Guard>
     </div>
   );
 }
@@ -921,6 +927,7 @@ function NoteForm(props: { at: NonNullable<RoomState["textPrompt"]> }) {
 export function ProfileDialog(props: { onClose: () => void }) {
   const room = useRoom();
   const [dice3d, setDice3d] = useState(loadDice3d);
+  const [critSplash, setCritSplash] = useState(loadCritSplash);
   const map3d = useRoomState((s) => s.map3d);
   const seasonsOff = useRoomState((s) => s.seasonsOff);
   const gm = useRoomState((s) => s.me?.role === "gm");
@@ -958,6 +965,21 @@ export function ProfileDialog(props: { onClose: () => void }) {
           Throw the dice on the map (3D)
         </label>
         <p class="small muted">Untick it if rolls make this device slow: they still show in the chat. Everyone else still sees them thrown.</p>
+        <label class="check">
+          <input
+            type="checkbox"
+            checked={critSplash}
+            onChange={(e) => {
+              saveCritSplash(e.currentTarget.checked);
+              setCritSplash(e.currentTarget.checked);
+            }}
+          />
+          Crit and fumble splashes
+        </label>
+        <p class="small muted">
+          A natural 20 on 2d10 fills the screen with <b>CRIT!</b> and a deep sound, a natural 2 with <b>FUMBLE!</b>. The sound plays at full
+          volume, whatever the sound volume or mute: untick this to turn off both, on this device only.
+        </p>
         <label class="check">
           <input type="checkbox" checked={map3d} onChange={(e) => room.setMap3d(e.currentTarget.checked)} />
           Offer a 3D view of the map

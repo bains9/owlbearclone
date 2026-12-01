@@ -620,15 +620,44 @@ export function damageRoll(w: Pick<AttackWay, "dice" | "damage" | "sneak">, opts
   return withModifier(dice, w.damage + (opts.crit ? count * sides : 0));
 }
 
+/** A card's roll to hit: its label ends "to hit" (attackLabel). */
+const TO_HIT_LABEL = / to hit$/;
+
 /**
- * What a to-hit roll in the chat came to, by the group's handbook: a natural 20 on the two d10 (both
- * tens) is a critical hit, a natural 2 (both ones) a critical failure. A to-hit roll is one whose
- * label ends "to hit" (attackLabel) and whose first dice are two d10; anything else is null.
+ * What a roll in the chat came to, by the group's handbook: a natural 20 on its two d10 (both tens) is
+ * a critical hit, a natural 2 (both ones) a critical failure. It counts on the handbook's own roll for
+ * combat and saves: a card's roll to hit (its label ends "to hit", attackLabel, and its first dice are
+ * two d10), and the chat's **2d10**, **Advantage** and **Disadvantage** (no label: two d10 and at most
+ * a bonus; the same typed counts too). Anything else, damage among it, is null. A roll made twice is
+ * read off the go that was kept (its own terms are that go's). The chat's words and the full-screen
+ * CRIT! and FUMBLE! (client/critSplash.ts) both come from here, so they can't disagree.
  */
 export function critOf(m: Pick<ChatMessage, "kind" | "text" | "roll">): "hit" | "fail" | null {
-  const first = m.roll?.terms[0];
-  if (m.kind !== "roll" || !/ to hit$/.test(m.text) || first?.kind !== "dice" || first.sign !== 1 || first.count !== 2 || first.sides !== 10) return null;
+  const terms = m.roll?.terms ?? [];
+  const first = terms[0];
+  if (m.kind !== "roll" || first?.kind !== "dice" || first.sign !== 1 || first.count !== 2 || first.sides !== 10) return null;
+  const toHit = TO_HIT_LABEL.test(m.text);
+  const handbook = m.text === "" && terms.slice(1).every((t) => t.kind === "num");
+  if (!toHit && !handbook) return null;
   if (first.rolls.length !== 2 || first.rolls.some((d) => d.dropped)) return null;
   const natural = first.rolls[0].v + first.rolls[1].v;
   return natural === 20 ? "hit" : natural === 2 ? "fail" : null;
+}
+
+/**
+ * What the chat says of a natural 20 or 2 (critOf): on a card's roll to hit, a critical hit or
+ * failure; on the chat's own 2d10, which may be a save as well as an attack, just what it was.
+ */
+export function critWords(m: Pick<ChatMessage, "text">, crit: "hit" | "fail"): string {
+  if (TO_HIT_LABEL.test(m.text)) return crit === "hit" ? "Critical hit!" : "Critical failure!";
+  return crit === "hit" ? "Natural 20!" : "Natural 2!";
+}
+
+/**
+ * Who a natural 20 or 2 is told of as: on a card's roll to hit the character or monster ("Testa" of
+ * "Testa: Longbow to hit"), otherwise whoever rolled it.
+ */
+export function critWho(m: Pick<ChatMessage, "text" | "name">): string {
+  const at = m.text.indexOf(": ");
+  return TO_HIT_LABEL.test(m.text) && at > 0 ? m.text.slice(0, at) : m.name;
 }

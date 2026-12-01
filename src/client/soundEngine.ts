@@ -2683,6 +2683,203 @@ export function buildSting(id: StingId, c: BaseAudioContext, out: AudioNode, at:
   return { hit, done: hit + BWAH_LAST + STING_TAIL };
 }
 
+// ------------------------------------------------------------ CRIT! and FUMBLE!
+
+/** A natural 20 (a critical hit) or a natural 2 (a critical failure): shared/characters.ts critOf. */
+export type CritKind = "hit" | "fail";
+
+/** How long each lasts, from its start to the last of its echo: under 2 seconds. */
+export const CRIT_SOUND_SECONDS: Record<CritKind, number> = { hit: 1.75, fail: 1.95 };
+
+/**
+ * How far each is turned up, from renderings of them, so both peak just under full scale (-1.5 dB)
+ * before the limiter they go out through (soundscape.ts playCritSound).
+ */
+export const CRIT_TRIMS: Record<CritKind, number> = { hit: 1.45, fail: 1.6 };
+
+/**
+ * A natural 20 or 2 announced (client/critSplash.ts), from `at`, made in the browser as the rest are. A
+ * natural 20 is a 90s arcade cabinet's: the floor dropping out and a crack of noise, under a bright FM
+ * brass stab and a square-wave run up to a high note that echoes. A natural 2 is its "you lose": a
+ * square-wave line falling a semitone at a time, wah-wah, its last note sagging two octaves to a dull
+ * thud. No words, and nothing taken from any game. Says when the last of it has died away.
+ */
+export function buildCritSound(kind: CritKind, c: BaseAudioContext, out: AudioNode, at: number, rand: Rand = Math.random, trimmed = true): { done: number } {
+  const trim = c.createGain();
+  trim.gain.value = trimmed ? CRIT_TRIMS[kind] : 1;
+  trim.connect(out);
+  const k = new SoundKit(c, trim, rand);
+  if (kind === "hit") critHit(k, at);
+  else critFail(k, at);
+  return { done: at + CRIT_SOUND_SECONDS[kind] };
+}
+
+/** An echo, as a 90s sound chip's: what's sent in comes back after `seconds`, each time `feedback` as loud and duller. */
+function echoOf(k: SoundKit, seconds: number, feedback: number, pan: number): AudioNode {
+  const input = k.gain(1);
+  const delay = k.c.createDelay(1);
+  delay.delayTime.value = seconds;
+  const dull = k.filter(lp(2400, 0.7));
+  const back = k.gain(feedback);
+  input.connect(delay).connect(dull);
+  dull.connect(back).connect(delay);
+  k.place(dull, { pan });
+  return input;
+}
+
+function critHit(k: SoundKit, t: number): void {
+  // The floor dropping out: a pure tone diving from 150 Hz to under 40, bent so small speakers get its overtones.
+  const sub = k.osc("sine", 150, t);
+  sub.frequency.exponentialRampToValueAtTime(48, t + 0.32);
+  sub.frequency.exponentialRampToValueAtTime(36, t + 1.2);
+  sub.stop(t + 1.3);
+  const bent = k.c.createWaveShaper();
+  bent.curve = RASP;
+  sub.connect(k.gain(0.8)).connect(bent);
+  bent.connect(k.struck(t, 0.5, 0.006, 1.15)).connect(k.out);
+  // Its body, an octave up and shorter, for phones and laptops.
+  const body = k.osc("triangle", 300, t);
+  body.frequency.exponentialRampToValueAtTime(90, t + 0.28);
+  body.stop(t + 0.6);
+  body.connect(k.struck(t, 0.24, 0.004, 0.45)).connect(k.out);
+  // The crack: noise through a lowpass slamming shut.
+  const crack = k.filter(lp(9000, 0.9));
+  crack.frequency.setValueAtTime(9000, t);
+  crack.frequency.exponentialRampToValueAtTime(260, t + 0.3);
+  k.shot("white", t, 0.4).connect(crack).connect(k.struck(t, 0.42, 0.002, 0.32)).connect(k.out);
+  const echo = echoOf(k, 0.16, 0.34, 0.3);
+  // The stab: FM brass (a modulator at the carrier's own pitch, bright at first, mellowing), an E power chord spread left and right.
+  for (const [midi, pan, cents] of [
+    [52, -0.3, -5],
+    [59, 0.3, 4],
+    [64, -0.15, 3],
+    [64, 0.15, -3],
+  ] as const) {
+    const f = hz(midi);
+    const carrier = k.osc("sine", f, t);
+    const mod = k.osc("sine", f, t);
+    carrier.detune.value = cents;
+    mod.detune.value = cents;
+    const depth = k.gain(f * 5);
+    depth.gain.setValueAtTime(f * 5, t);
+    depth.gain.exponentialRampToValueAtTime(f * 0.5, t + 0.45);
+    mod.connect(depth).connect(carrier.frequency);
+    carrier.stop(t + 1.05);
+    mod.stop(t + 1.05);
+    const g = k.struck(t, 0.13, 0.005, 0.95);
+    carrier.connect(g);
+    k.place(g, { pan });
+    g.connect(k.gain(0.35)).connect(echo);
+  }
+  // The run: square waves up E major to a high E, an octave apart, the last note held with a vibrato.
+  const run = [76, 80, 83, 88];
+  const step = 0.065;
+  const start = t + 0.1;
+  const tone = k.filter(lp(4500, 0.7));
+  const lead = k.gain(1);
+  tone.connect(lead);
+  k.place(lead);
+  lead.connect(k.gain(0.6)).connect(echo);
+  run.forEach((midi, i) => {
+    const at = start + i * step;
+    const last = i === run.length - 1;
+    const len = last ? 0.85 : step * 0.92;
+    const level = last ? 0.17 : 0.15;
+    for (const [shift, cents, share] of [
+      [0, -4, 1],
+      [0, 5, 0.7],
+      [-12, 0, 0.5],
+    ] as const) {
+      const o = k.osc("square", hz(midi + shift), at);
+      o.detune.value = cents;
+      o.stop(at + len + 0.02);
+      if (last) {
+        const wobble = k.osc("sine", 6.5, at);
+        wobble.stop(at + len + 0.02);
+        const depth = k.gain(0);
+        depth.gain.setValueAtTime(0, at + 0.12);
+        depth.gain.linearRampToValueAtTime(22, at + len);
+        wobble.connect(depth).connect(o.detune);
+      }
+      const g = k.gain(0);
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(level * share, at + 0.004);
+      if (last) {
+        g.gain.setValueAtTime(level * share, at + 0.3);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+      } else {
+        g.gain.setValueAtTime(level * share, at + len - 0.012);
+        g.gain.linearRampToValueAtTime(0, at + len);
+      }
+      o.connect(g).connect(tone);
+    }
+  });
+  // A last glint of noise up high as the run lands.
+  const glint = k.filter(hp(6000, 0.7));
+  k.shot("white", start + 3 * step, 0.3).connect(glint).connect(k.struck(start + 3 * step, 0.05, 0.01, 0.25)).connect(k.out);
+}
+
+function critFail(k: SoundKit, t: number): void {
+  // B, B flat, A, then A flat held, sagging two octaves: each note opening and closing like a muted horn's wah.
+  const notes = [71, 70, 69, 68];
+  const beat = 0.27;
+  const lastAt = t + 3 * beat;
+  const sag = lastAt + 0.32;
+  const bottom = lastAt + 0.78;
+  const mouth = k.filter(lp(300, 5));
+  const voice = k.gain(0);
+  mouth.connect(voice);
+  k.place(voice);
+  for (const [shift, cents, share] of [
+    [0, -8, 1],
+    [0, 8, 0.8],
+    [-24, 0, 0.9],
+  ] as const) {
+    const o = k.osc("square", hz(notes[0]! + shift), t);
+    o.detune.value = cents;
+    notes.forEach((midi, i) => o.frequency.setValueAtTime(hz(midi + shift), t + i * beat));
+    o.frequency.setValueAtTime(hz(notes[3]! + shift), sag);
+    o.frequency.exponentialRampToValueAtTime(hz(notes[3]! + shift - 24), bottom);
+    o.stop(bottom + 0.05);
+    // The held note shakes more and more as it goes.
+    const wobble = k.osc("sine", 6, lastAt);
+    wobble.stop(bottom + 0.05);
+    const depth = k.gain(0);
+    depth.gain.setValueAtTime(0, lastAt + 0.06);
+    depth.gain.linearRampToValueAtTime(40, sag);
+    wobble.connect(depth).connect(o.detune);
+    o.connect(k.gain(share)).connect(mouth);
+  }
+  const g = voice.gain;
+  const f = mouth.frequency;
+  notes.forEach((_, i) => {
+    const at = t + i * beat;
+    const last = i === notes.length - 1;
+    g.setValueAtTime(0, at);
+    g.linearRampToValueAtTime(0.2, at + 0.02);
+    f.setValueAtTime(280, at);
+    f.exponentialRampToValueAtTime(2000, at + 0.08);
+    if (last) {
+      f.exponentialRampToValueAtTime(1100, sag);
+      f.exponentialRampToValueAtTime(220, bottom);
+      g.setValueAtTime(0.2, sag);
+      g.linearRampToValueAtTime(0.13, bottom - 0.05);
+      g.linearRampToValueAtTime(0, bottom);
+    } else {
+      f.exponentialRampToValueAtTime(600, at + beat - 0.03);
+      g.setValueAtTime(0.2, at + beat - 0.05);
+      g.linearRampToValueAtTime(0, at + beat - 0.02);
+    }
+  });
+  // The bottom: a dull thud, and the floor answering it.
+  const thud = k.osc("sine", 120, bottom);
+  thud.frequency.exponentialRampToValueAtTime(40, bottom + 0.22);
+  thud.stop(bottom + 0.32);
+  thud.connect(k.struck(bottom, 0.55, 0.004, 0.3)).connect(k.out);
+  const dust = k.filter(lp(420, 0.8));
+  k.shot("pink", bottom, 0.25).connect(dust).connect(k.struck(bottom, 0.32, 0.003, 0.2)).connect(k.out);
+}
+
 export interface RunningSound {
   /** Schedules what's due before `until`. */
   pump(now: number, until: number): void;

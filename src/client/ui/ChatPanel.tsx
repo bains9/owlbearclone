@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Dices, EyeOff, Send, UserPen, X } from "lucide-preact";
-import { TO_HIT_DIE, critOf } from "../../shared/characters";
+import { TO_HIT_DIE, critOf, critWords } from "../../shared/characters";
 import { GM_DICE, GM_SETS, diceClass, diceSet, rollingSet, type DiceSetId } from "../../shared/diceSets";
 import { loadGmDice, setGmDice } from "../gmDice";
 import type { ChatMessage, RollTerm } from "../../shared/types";
@@ -383,7 +383,7 @@ export function RollView(props: { message: ChatMessage; compact?: boolean }) {
   const m = props.message;
   const r = m.roll;
   if (!r) return null;
-  // A character's roll to hit (CharacterCard): a natural 20 or 2 on the two d10, by the group's handbook.
+  // A card's roll to hit, or the chat's own 2d10: a natural 20 or 2 on the two d10, by the group's handbook.
   const crit = critOf(m);
   // In the set it was rolled in, painted dice tumbling in while it's new; Classic in the roller's colour (diceLook.ts).
   const look = rollLook(m);
@@ -424,8 +424,7 @@ export function RollView(props: { message: ChatMessage; compact?: boolean }) {
           {m.text ? `${m.text} · ` : ""}
           {rollWords(r)}
         </span>
-        {crit === "hit" && <span class="roll-crit">Critical hit!</span>}
-        {crit === "fail" && <span class="roll-crit fail">Critical failure!</span>}
+        {crit && <span class={cx("roll-crit", crit === "fail" && "fail")}>{critWords(m, crit)}</span>}
       </div>
       {!props.compact && !twice && <div class={cx("roll-dice", look.dice)}>{terms(r.terms)}</div>}
       {!props.compact &&

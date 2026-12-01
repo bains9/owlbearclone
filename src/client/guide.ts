@@ -19,6 +19,21 @@ export const GUIDE: GuideSection[] = [
     "intro": "What's changed in Tabletop, newest first. The latest updates came out on 1 December 2026. If a Tabletop page shows **Update: Reload** in its top bar, click it to get the newest version.",
     "parts": [
       {
+        "title": "CRIT! and FUMBLE! across the screen (1 December 2026)",
+        "steps": [
+          "Roll a natural 20 to hit, both d10 showing 10, and a big red **CRIT!** slams across everyone's screen with a deep arcade boom, the name of whoever rolled it underneath.",
+          "Roll a natural 2, both showing 1, and **FUMBLE!** droops across the screen in a sickly green as the colour drains out, to a falling \"you lose\" tune.",
+          "It comes for a card's roll to hit, and for **2d10**, **Advantage** and **Disadvantage** in the dice tray. At advantage or disadvantage only the roll that's kept counts."
+        ],
+        "notes": [
+          "Never for damage, initiative or any other dice.",
+          "A roll made with **Hidden** or **To GM** splashes only for those who see it: the GM and whoever rolled it.",
+          "With the dice thrown on the map, it comes as they land. It's gone in under two seconds, and it's never in the way of a click or a drag.",
+          "The sound plays at full volume, whatever your sound volume or mute. To turn off the splash and its sound on your device, untick **Crit and fumble splashes** under **Change your name or colour** in **Chat & dice**.",
+          "See **CRIT! and FUMBLE!** in **Dice and chat**."
+        ]
+      },
+      {
         "title": "Hidden in the dice tray shows when it's ticked (1 December 2026)",
         "steps": [
           "GM: **Hidden** in the dice tray now shows its tick box, as on a monster's card. Ticked, it turns amber, like **Only you can see this scene**, and only you see the result. Until now it read Hidden whether it was on or not.",
@@ -2497,6 +2512,24 @@ export const GUIDE: GuideSection[] = [
         ]
       },
       {
+        "title": "CRIT! and FUMBLE!",
+        "steps": [
+          "Roll to hit from a card, or roll **2d10**, **Advantage** or **Disadvantage** in the dice tray.",
+          "If both d10 come up 10 (a natural 20), **CRIT!** fills the screen with a deep sound. If both come up 1 (a natural 2), **FUMBLE!** does, with a falling one."
+        ],
+        "notes": [
+          "At advantage or disadvantage only the roll that's kept counts, as for a critical hit.",
+          "A roll you type counts too when it's just 2d10 and a bonus, such as `/r 2d10+3` or `/r adv 2d10`. So do two picked d10 with nothing else: that's the same roll as **2d10**.",
+          "Damage never does, and nor do other dice.",
+          "Everyone who sees the roll in the chat sees it. A roll made with **Hidden** or **To GM** shows it only to the GM and whoever rolled it.",
+          "It comes only for rolls made while you're in the room, never for the chat you see when you join, reload or come back. Two close together play one after the other.",
+          "In the chat, a card's roll says **Critical hit!** or **Critical failure!**, and **2d10** says **Natural 20!** or **Natural 2!**, since it may be a save.",
+          "The sound ignores your sound volume and mute, so everyone hears it. A browser plays no sound until you've clicked on the page: before that you see it without hearing it.",
+          "To turn the splash and its sound off on your device only, click **Change your name or colour** at the top of **Chat & dice** and untick **Crit and fumble splashes** under **This device**.",
+          "On a device set to reduce motion, it fades in and out without shaking or moving. A table display doesn't show it."
+        ]
+      },
+      {
         "title": "Whisper in the chat",
         "steps": [
           "Type `/w`, a space, the person's name as it shows at the top of the panel, a space and your message, for example `/w Rowan meet me by the well`. Press Enter.",
@@ -2748,7 +2781,8 @@ export const GUIDE: GuideSection[] = [
         "notes": [
           "A browser only plays sound after you've clicked on the page. If yours is holding it back, a notice over the map says so: click anywhere and it starts.",
           "Voice chat has its own volume, and today's rain and wind have their own button in the **Calendar** panel.",
-          "If a device struggles, turning background sound off there gives it the work back."
+          "If a device struggles, turning background sound off there gives it the work back.",
+          "The sound of a **CRIT!** or **FUMBLE!** ignores your volume and the speaker button: it plays at full volume. Turn it off with **Crit and fumble splashes** under **Change your name or colour** in **Chat & dice**."
         ]
       }
     ]
