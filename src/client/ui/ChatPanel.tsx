@@ -142,7 +142,7 @@ export function ChatPanel() {
       <div class="dice-tray">
         {/* Above the dice, so picking one never moves the button under the pointer. */}
         {poolSize(pool) === 0 ? (
-          <p class="dice-hint">Click dice to pick them, then roll them together, or twice with Advantage.</p>
+          <p class="dice-hint">Click dice to pick them, then roll them together.</p>
         ) : (
           <div class="dice-row dice-pool" role="group" aria-label="Dice to roll">
             {DICE.filter((d) => pool[d]).map((d) => (
@@ -206,15 +206,15 @@ export function ChatPanel() {
             </button>
           ))}
         </div>
-        <div class="dice-row">
-          {/* The handbook's dice: 2d10 for combat and saves; advantage the better total of two goes (disadvantage the worse). */}
+        {/* The handbook's dice, on a row of their own: 2d10 for combat and saves; advantage the better total of two goes (disadvantage the worse), lit while they'd roll the picked dice. */}
+        <div class="dice-row dice-rolls">
           <button class="die-btn" onClick={() => roll(TO_HIT_DIE)} title={`Roll ${TO_HIT_DIE}${bonus} (the handbook's roll for combat and saves)`}>
             {TO_HIT_DIE}
           </button>
           {(["higher", "lower"] as const).map((keep) => (
             <button
               key={keep}
-              class="die-btn wide"
+              class={cx("die-btn", "wide", poolSize(pool) > 0 && "picked")}
               disabled={!canTwice(pool)}
               title={twiceTitle(pool, keep, bonus)}
               onClick={() => {
@@ -225,6 +225,8 @@ export function ChatPanel() {
               {keep === "higher" ? "Advantage" : "Disadvantage"}
             </button>
           ))}
+        </div>
+        <div class="dice-row">
           <input
             class="mod-input"
             value={modifier}

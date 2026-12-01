@@ -2244,6 +2244,9 @@ button:disabled {
   gap: 10px;
 }
 .roll-total {
+  /* Never squeezed by a long label ("… at advantage") into one digit a line. */
+  flex: none;
+  white-space: nowrap;
   font-size: 24px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
@@ -2348,18 +2351,16 @@ button:disabled {
   font-variant-numeric: tabular-nums;
 }
 .roll-go.not-kept .roll-go-dice {
-  opacity: 0.45;
+  opacity: 0.55;
 }
-.roll-go.not-kept .roll-go-total {
-  text-decoration: line-through;
-}
+/* One thin line across it all, the total too, so its numbers stay readable under it. */
 .roll-go.not-kept .roll-go-dice::after {
   content: "";
   position: absolute;
   left: -2px;
   right: -2px;
   top: 50%;
-  border-top: 2px solid var(--text, #fff);
+  border-top: 1.5px solid color-mix(in srgb, var(--text, #fff) 75%, transparent);
   pointer-events: none;
 }
 .roll-go-note {
@@ -2752,6 +2753,13 @@ button:disabled {
 }
 .die-btn.wide {
   flex: 2;
+}
+/* 2d10, Advantage and Disadvantage: their words whole, on a row of their own. */
+.dice-rolls .die-btn {
+  white-space: nowrap;
+}
+.dice-rolls .die-btn.wide {
+  flex: 1.4;
 }
 .die-btn {
   position: relative;
