@@ -2864,21 +2864,35 @@ button:disabled {
   text-align: center;
   padding: 6px;
 }
+/* Hidden (GM) or To GM (players): a tick box you can see, as on a monster's card, so it says
+   whether it's on. Ticked, it takes the amber of "Only you can see this scene". */
 .secret-toggle {
   margin: 0;
   padding: 5px 8px;
   border-radius: 8px;
   border: 1px solid var(--border);
   font-size: 12px;
-  gap: 5px;
+  gap: 6px;
 }
 .secret-toggle input {
-  display: none;
+  width: 14px;
+  height: 14px;
+}
+/* Fields drop the browser's outline (see input, above); the toggle keeps a ring for the keyboard. */
+.secret-toggle:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .secret-toggle.on {
-  border-color: #b45fd6;
-  background: rgba(180, 95, 214, 0.15);
-  color: #e0b3f5;
+  border-color: var(--warn);
+  background: rgba(58, 42, 8, 0.95);
+  color: var(--text);
+}
+.secret-toggle.on input {
+  accent-color: var(--warn);
+}
+.secret-toggle.on svg {
+  color: var(--warn);
 }
 .chat-input {
   flex: none;

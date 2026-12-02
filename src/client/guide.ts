@@ -19,6 +19,16 @@ export const GUIDE: GuideSection[] = [
     "intro": "What's changed in Tabletop, newest first. The latest updates came out on 1 December 2026. If a Tabletop page shows **Update: Reload** in its top bar, click it to get the newest version.",
     "parts": [
       {
+        "title": "Hidden in the dice tray shows when it's ticked (1 December 2026)",
+        "steps": [
+          "GM: **Hidden** in the dice tray now shows its tick box, as on a monster's card. Ticked, it turns amber, like **Only you can see this scene**, and only you see the result. Until now it read Hidden whether it was on or not.",
+          "Players: **To GM** works the same way. Ticked and amber, only you and the GM see the roll."
+        ],
+        "notes": [
+          "**Tab** reaches it and **Space** ticks it, like any tick box."
+        ]
+      },
+      {
         "title": "GM: a character's new picture reaches their tokens on the map (1 December 2026)",
         "steps": [
           "Give a character a picture of your own (or a figure) in **Tokens & images** › **Party**, and their tokens already on the map change to it, where they stand.",
