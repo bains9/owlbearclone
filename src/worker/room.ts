@@ -25,7 +25,7 @@ import type { Problem } from "../shared/problems";
 import { hasWallTypes, hasWindows, isDungeonStamp, looksLikeTerrainId, stampsOnGrid } from "../shared/terrain";
 import { defaultGrid, switchUnits } from "../shared/units";
 import { BUILD_ID } from "../shared/build";
-import { INITIATIVE_MAX } from "../shared/characters";
+import { INITIATIVE_MAX, poseResize } from "../shared/characters";
 import { applyInitOp } from "../shared/initiative";
 import type { InitOp } from "../shared/initiative";
 import { canCreate, canDelete, canMove, canPatch, canReplace, visibleToPlayer } from "../shared/permissions";
@@ -852,38 +852,63 @@ export class Room extends DurableObject<Env> {
    * `want` is that picture's name (shared/characters.ts wantedPicture), with `source`, where its
    * bytes are in R2, for when this room hasn't got it yet; or the start of their figure's name, a
    * picture the room has only if one of their tokens was put down in it (pages draw figures).
+   * `squares` is the size their pose makes them (shared/characters.ts poseSquares: 2 for a mount),
+   * or null for their tokens' own size: a token grows or shrinks about its centre, onto the grid as
+   * the board snaps one of its size (poseResize), and keeps the size it was to go back to. That
+   * happens even when the picture can't be had here.
    * The tokens keep everything else; it isn't an undo step, and every page that sees them gets them.
    * How many tokens changed.
    */
-  async followCharacter(sheetId: string, want: { name: string; source: string | null } | { figure: string }): Promise<number> {
+  async followCharacter(sheetId: string, want: { name: string; source: string | null } | { figure: string }, squares: number | null = null): Promise<number> {
     if (!this.info) return 0;
     const tokens = [...this.items.values()].filter((i): i is TokenItem => i.kind === "token" && i.character === sheetId);
     if (!tokens.length) return 0;
-    const pictures = [...this.assets.values()].filter((a) => a.kind === "token").sort((a, b) => a.createdAt - b.createdAt);
-    let asset =
-      "name" in want ? pictures.find((a) => a.name === want.name) : pictures.filter((a) => a.name.startsWith(want.figure)).pop();
-    if (!asset && "name" in want && want.source) {
-      const obj = await this.env.FILES.get(want.source);
-      if (!obj) return 0;
-      const body = await obj.arrayBuffer();
-      if (pictures.length + 1 > MAX_ASSETS || [...this.assets.values()].reduce((n, x) => n + x.bytes, 0) + body.byteLength > MAX_ASSET_BYTES) {
-        console.error(JSON.stringify({ message: "no room for a character's picture", room: this.info.id }));
-        return 0;
-      }
-      const size = imageSize(new Uint8Array(body, 0, Math.min(SIZE_BYTES, body.byteLength))) ?? { width: 1024, height: 1024 };
-      const mime = obj.httpMetadata?.contentType ?? "image/png";
-      const id = randomId(16);
-      await this.env.FILES.put(fileKey(this.info.id, id), body, { httpMetadata: { contentType: mime, cacheControl: "public, max-age=31536000, immutable" } });
-      asset = { id, name: want.name, kind: "token", width: size.width, height: size.height, mime, bytes: body.byteLength, owner: GM_OWNER, createdAt: Date.now() };
-      this.saveAsset(asset);
-      this.assets.set(id, asset);
-      this.broadcastAsset(asset);
-    }
-    if (!asset) return 0;
+    const asset = await this.characterPicture(want);
     const next = new Map<string, Item | null>();
-    for (const t of tokens) if (t.assetId !== asset.id) next.set(t.id, { ...t, assetId: asset.id });
+    for (const t of tokens) {
+      const scene = this.scenes.get(t.sceneId);
+      const resize = scene ? poseResize(t, squares, scene.grid, sceneSnaps(scene, this.info.settings)) : null;
+      const picture = asset && t.assetId !== asset.id ? asset.id : null;
+      if (!resize && !picture) continue;
+      const { usualSize: _was, ...rest } = t;
+      const usualSize = resize ? resize.usualSize : (t.usualSize ?? null);
+      next.set(t.id, {
+        ...rest,
+        ...(picture ? { assetId: picture } : {}),
+        ...(resize ? { size: resize.size, x: resize.x, y: resize.y } : {}),
+        ...(usualSize !== null ? { usualSize } : {}),
+      });
+    }
     this.changeItems(next);
     return next.size;
+  }
+
+  /**
+   * The room's picture for what a character's tokens are to show (followCharacter): one it has by
+   * that name, else copied from R2 once as a GM picture. Null when it can't be had here.
+   */
+  private async characterPicture(want: { name: string; source: string | null } | { figure: string }): Promise<Asset | null> {
+    if (!this.info) return null;
+    const pictures = [...this.assets.values()].filter((a) => a.kind === "token").sort((a, b) => a.createdAt - b.createdAt);
+    const have = "name" in want ? pictures.find((a) => a.name === want.name) : pictures.filter((a) => a.name.startsWith(want.figure)).pop();
+    if (have) return have;
+    if (!("name" in want) || !want.source) return null;
+    const obj = await this.env.FILES.get(want.source);
+    if (!obj) return null;
+    const body = await obj.arrayBuffer();
+    if (pictures.length + 1 > MAX_ASSETS || [...this.assets.values()].reduce((n, x) => n + x.bytes, 0) + body.byteLength > MAX_ASSET_BYTES) {
+      console.error(JSON.stringify({ message: "no room for a character's picture", room: this.info.id }));
+      return null;
+    }
+    const size = imageSize(new Uint8Array(body, 0, Math.min(SIZE_BYTES, body.byteLength))) ?? { width: 1024, height: 1024 };
+    const mime = obj.httpMetadata?.contentType ?? "image/png";
+    const id = randomId(16);
+    await this.env.FILES.put(fileKey(this.info.id, id), body, { httpMetadata: { contentType: mime, cacheControl: "public, max-age=31536000, immutable" } });
+    const asset: Asset = { id, name: want.name, kind: "token", width: size.width, height: size.height, mime, bytes: body.byteLength, owner: GM_OWNER, createdAt: Date.now() };
+    this.saveAsset(asset);
+    this.assets.set(id, asset);
+    this.broadcastAsset(asset);
+    return asset;
   }
 
   /**

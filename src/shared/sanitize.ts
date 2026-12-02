@@ -19,6 +19,7 @@ import type {
   SceneVision,
   SceneMapData,
   SceneSeason,
+  TokenItem,
   VisionDistance,
 } from "./types";
 import { SEASON_LOOKS, TOKEN_ARTS, isCompass } from "./types";
@@ -157,7 +158,14 @@ const TOKEN_FIELDS: Record<string, Validator> = {
   character: (v) => (v === null ? null : isSheetId(v) ? v : undefined),
   flipped: bool,
   withParty: bool,
+  usualSize: (v) => (v === null ? null : num(v, LIMITS.tokenSizeMin, LIMITS.tokenSizeMax)),
 };
+
+/** The size a mount pose's token was before it grew (TokenItem.usualSize), when it's one a token can be. */
+function usualSizeOf(v: unknown): Pick<TokenItem, "usualSize"> {
+  const size = num(v, LIMITS.tokenSizeMin, LIMITS.tokenSizeMax);
+  return size === undefined ? {} : { usualSize: size };
+}
 
 /** A character sheet's id, as a token keeps it (shared/characters.ts). */
 export function isSheetId(v: unknown): v is string {
@@ -264,6 +272,7 @@ export function sanitizeItem(raw: unknown, owner: string): Item | null {
       ...(isSheetId(r.character) ? { character: r.character } : {}),
       ...(r.flipped === true ? { flipped: true } : {}),
       ...(r.withParty === true ? { withParty: true } : {}),
+      ...usualSizeOf(r.usualSize),
     };
   }
   if (r.kind === "drawing") {

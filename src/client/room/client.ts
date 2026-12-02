@@ -1746,7 +1746,7 @@ export class RoomClient {
    * A new token, centred on `at` (snapped to the grid when the scene and this device snap,
    * unless `free`: Alt held as it's dropped) or near the middle of the view, clear of other tokens.
    */
-  addToken(opts: Partial<Pick<TokenItem, "assetId" | "color" | "label" | "size" | "hidden" | "character">>, at?: Point, free = false): TokenItem | null {
+  addToken(opts: Partial<Pick<TokenItem, "assetId" | "color" | "label" | "size" | "hidden" | "character" | "usualSize">>, at?: Point, free = false): TokenItem | null {
     const s = this.state;
     const scene = this.viewScene;
     if (!scene || !s.me || !s.room) return null;
@@ -1772,6 +1772,8 @@ export class RoomClient {
       color: opts.color ?? s.me.color,
       label: opts.label ?? "",
       ...(opts.character ? { character: opts.character } : {}),
+      // A character in a mount pose: the size they're to be again out of it.
+      ...(opts.character && typeof opts.usualSize === "number" ? { usualSize: opts.usualSize } : {}),
       // Only the GM hides things from players.
       hidden: this.isGm && Boolean(opts.hidden),
       locked: false,

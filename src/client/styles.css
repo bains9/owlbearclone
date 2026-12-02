@@ -865,9 +865,20 @@ button:disabled {
 }
 .party-pose {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   padding: 2px 0;
+}
+/* Mount: 2 squares, on a line of its own under the pose's name. */
+.party-pose-mount {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding-left: 40px;
+  cursor: pointer;
 }
 .party-pose-picture {
   width: 36px;

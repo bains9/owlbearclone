@@ -4,11 +4,11 @@
 // them, then reused by that person (a player sees only their own uploads, so each uploads their own).
 // A new picture reaches their tokens already on the map as well, on the GM's page (followPictures).
 
-import { KI_KEY, MAX_PRAYED, castCost, characterLabel, poseOf, prayedKey, prayedOnSheet, wantedPicture, type Character, type CharacterPlayer, type CharacterPose, type KiAbility, type RestKind } from "../shared/characters";
+import { KI_KEY, MAX_PRAYED, MOUNT_SIZE, castCost, characterLabel, poseOf, poseResize, poseSize, poseSquares, prayedKey, prayedOnSheet, wantedPicture, type Character, type CharacterPlayer, type CharacterPose, type KiAbility, type RestKind } from "../shared/characters";
 import { castList, highestLevel, roundsAt, type CastSpell } from "../shared/spellfx";
 import { isCharacterDice, type DiceSetId } from "../shared/diceSets";
 import type { Point } from "../shared/geometry";
-import type { Asset, Item, TokenItem } from "../shared/types";
+import type { Asset, Item, MutableFields, TokenItem } from "../shared/types";
 import { prepareImage } from "./api";
 import { ART_PX, npcSquares } from "./npcs/npcs";
 import { drawPcArt } from "./npcs/pcArt";
@@ -106,23 +106,32 @@ function characterAsset(room: RoomClient, c: Character): Promise<string | null> 
 }
 
 /**
- * The room's character tokens whose picture isn't the one their character has now, by character
- * id: a picture the GM chose since they were placed (or took away), or a figure drawn from what
- * their sheet said then. Told apart by the picture's name in the room (characterAssetName). A token
- * whose picture isn't in the room's list, or whose character isn't in the party, is left as it is.
+ * Whether a character's token shows a picture that isn't the one their character has now: a
+ * picture the GM chose since they were placed (or took away), or a figure drawn from what their
+ * sheet said then. Told apart by the picture's name in the room (characterAssetName, as `want`). A
+ * token whose picture isn't in the room's list is left as it is.
+ */
+function wrongPicture(t: TokenItem, assets: Record<string, Asset>, want: string): boolean {
+  const asset = t.assetId ? assets[t.assetId] : undefined;
+  return !!asset && asset.name !== want;
+}
+
+/**
+ * The room's character tokens that aren't as their character is now, by character id: their
+ * picture (wrongPicture), or their size for the pose they're in (a mount's two squares, or their own
+ * size again: shared/characters.ts poseSize). A token whose character isn't in the party is left as it is.
  */
 export function stalePictures(items: Record<string, Item>, assets: Record<string, Asset>, characters: readonly Drawn[]): Map<string, string[]> {
   const byId = new Map(characters.map((c) => [c.id, c]));
   const want = new Map<string, string>();
   const stale = new Map<string, string[]>();
   for (const item of Object.values(items)) {
-    if (item.kind !== "token" || !item.character || !item.assetId) continue;
+    if (item.kind !== "token" || !item.character) continue;
     const c = byId.get(item.character);
-    const asset = assets[item.assetId];
-    if (!c || !asset) continue;
+    if (!c) continue;
     let name = want.get(c.id);
     if (name === undefined) want.set(c.id, (name = characterAssetName(c)));
-    if (asset.name === name) continue;
+    if (!wrongPicture(item, assets, name) && !poseSize(item, poseSquares(c))) continue;
     stale.set(c.id, [...(stale.get(c.id) ?? []), item.id]);
   }
   return stale;
@@ -175,15 +184,30 @@ export function followPictures(room: RoomClient, now = Date.now(), wake: (again:
     following.add(key);
     void (async () => {
       try {
-        const assetId = await characterAsset(room, c);
-        if (!assetId) {
-          followFailed.set(key, Date.now());
-          return;
-        }
-        followFailed.delete(key);
-        const patch = tokens.flatMap((tid) => {
+        // Their picture, uploaded first if the room hasn't got it; only when one of them shows the wrong one.
+        const name = characterAssetName(c);
+        const mine = (tid: string) => {
           const t = room.state.items[tid];
-          return t?.kind === "token" && t.character === id && t.assetId !== assetId ? [{ id: tid, set: { assetId } }] : [];
+          return t?.kind === "token" && t.character === id ? t : null;
+        };
+        let assetId: string | null = null;
+        if (tokens.some((tid) => { const t = mine(tid); return !!t && wrongPicture(t, room.state.assets, name); })) {
+          assetId = await characterAsset(room, c);
+          if (assetId) followFailed.delete(key);
+          else followFailed.set(key, Date.now());
+        }
+        // Their size for their pose (a mount's two squares), about their centre and onto the grid, even when the picture couldn't be had.
+        const squares = poseSquares(c);
+        const patch = tokens.flatMap((tid) => {
+          const t = mine(tid);
+          if (!t) return [];
+          const scene = room.state.scenes[t.sceneId];
+          const resize = scene ? poseResize(t, squares, scene.grid, room.snaps(scene)) : null;
+          const set: Partial<MutableFields> = {
+            ...(assetId && t.assetId !== assetId && wrongPicture(t, room.state.assets, name) ? { assetId } : {}),
+            ...(resize ?? {}),
+          };
+          return Object.keys(set).length ? [{ id: tid, set }] : [];
         });
         if (patch.length) room.change({ patch }, false);
       } finally {
@@ -196,7 +220,8 @@ export function followPictures(room: RoomClient, now = Date.now(), wake: (again:
 /**
  * Puts a character on the scene in view, at `at` (where they were dropped; with `free`, not
  * snapped) or in the middle of the view: a token named after them, linked to their sheet,
- * sized by their race. The first time in a room takes a moment (their picture is uploaded).
+ * sized by their race (or two squares in a mount pose, keeping their race's size to go back to).
+ * The first time in a room takes a moment (their picture is uploaded).
  */
 export async function placeCharacter(room: RoomClient, c: Character, at?: Point, free = false): Promise<TokenItem | null> {
   const sceneId = room.state.viewSceneId;
@@ -207,7 +232,9 @@ export async function placeCharacter(room: RoomClient, c: Character, at?: Point,
     room.toast(`${characterLabel(c)} is ready. You moved to another scene, so place them again here.`);
     return null;
   }
-  return room.addToken({ assetId, label: characterLabel(c), size: npcSquares(raceOf(c)), color: classesOf(c)[0].color, character: c.id }, at, free);
+  const own = npcSquares(raceOf(c));
+  const posed = poseSize({ size: own }, poseSquares(c));
+  return room.addToken({ assetId, label: characterLabel(c), color: classesOf(c)[0].color, character: c.id, ...(posed ?? { size: own }) }, at, free);
 }
 
 /**
@@ -843,10 +870,11 @@ export function poseNameFromFile(fileName: string): string {
   return words ? words[0].toUpperCase() + words.slice(1) : "Pose";
 }
 
-/** Their own player or the GM: adds a pose for a character, a picture of their own, for every room. */
-export async function addCharacterPose(room: RoomClient, c: Character, file: File, name: string): Promise<void> {
+/** Their own player or the GM: adds a pose for a character, a picture of their own, for every room (`size` 2: a mount, two squares). */
+export async function addCharacterPose(room: RoomClient, c: Character, file: File, name: string, size = 1): Promise<void> {
   const { blob } = await prepareImage(file, "token");
-  const res = await fetch(`/api/characters/${encodeURIComponent(c.id)}/poses?room=${encodeURIComponent(room.roomId)}&name=${encodeURIComponent(name)}`, {
+  const mount = size === MOUNT_SIZE ? `&size=${MOUNT_SIZE}` : "";
+  const res = await fetch(`/api/characters/${encodeURIComponent(c.id)}/poses?room=${encodeURIComponent(room.roomId)}&name=${encodeURIComponent(name)}${mount}`, {
     method: "POST",
     headers: { "Content-Type": blob.type || "application/octet-stream", "X-Tabletop-User": room.profileInfo.uid },
     body: blob,
@@ -878,6 +906,21 @@ export async function renameCharacterPose(room: RoomClient, c: Character, pose: 
     credentials: "same-origin",
   });
   if (!res.ok) throw await poseError(res, "The pose couldn't be renamed");
+  await room.refreshParty();
+}
+
+/**
+ * Their own player or the GM: makes one of a character's poses a mount (`size` 2: their tokens are
+ * two squares while they're in it), or not (1). If they're in it, their tokens change size in every room.
+ */
+export async function setCharacterPoseSize(room: RoomClient, c: Character, pose: CharacterPose, size: number): Promise<void> {
+  const res = await fetch(`/api/characters/${encodeURIComponent(c.id)}/poses/${encodeURIComponent(pose.id)}?room=${encodeURIComponent(room.roomId)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", "X-Tabletop-User": room.profileInfo.uid },
+    body: JSON.stringify({ size: size === MOUNT_SIZE ? MOUNT_SIZE : 1 }),
+    credentials: "same-origin",
+  });
+  if (!res.ok) throw await poseError(res, "The pose's size couldn't be changed");
   await room.refreshParty();
 }
 

@@ -121,6 +121,20 @@ export function isOnGrid(p: Point, size: number, grid: GridSettings): boolean {
 }
 
 /**
+ * Where a token's centre goes when it's made `to` squares from `from` where it stands: about its
+ * centre. When the scene snaps (`snaps`) and it sat on the grid, it lands on the grid for its new
+ * size, as snapTokenCenter puts one: a square's middle for an odd size, a corner for an even one.
+ * Between two places, growing goes right and down and shrinking left and up, so a token made bigger
+ * and then its own size again is back where it was. A token off the grid keeps its centre.
+ */
+export function resizedCenter(p: Point, from: number, to: number, grid: GridSettings, snaps: boolean): Point {
+  if (!snaps || !isOnGrid(p, from, grid)) return { x: p.x, y: p.y };
+  if (isHex(grid)) return snapTokenCenter(p, to, grid);
+  const shift = ((to - from) * grid.size) / 2;
+  return snapTokenCenter({ x: p.x + shift, y: p.y + shift }, to, grid);
+}
+
+/**
  * The hex `dx` steps right and `dy` steps down from `h`. Pointy-top hexes have no
  * neighbour straight above, so going up or down zigzags between the two, keeping to
  * one column instead of drifting sideways; flat-top hexes do the same going left or right.

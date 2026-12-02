@@ -6,7 +6,8 @@
 
 import { secureRng } from "./dice";
 import type { DiceSetId } from "./diceSets";
-import type { ChatMessage } from "./types";
+import { resizedCenter } from "./geometry";
+import type { ChatMessage, GridSettings, TokenItem } from "./types";
 
 /** One of a character's attacks, as the sheet words it. */
 export interface CharacterAttack {
@@ -132,16 +133,65 @@ export interface CharacterPose {
   name: string;
   /** Its picture's version, so pages fetch the new one when it's replaced. */
   picture: string;
+  /**
+   * MOUNT_SIZE: a mount (on horseback, on a big running bird), and their tokens are two squares
+   * while they're in it. Missing: one square, which leaves their tokens the size they are.
+   */
+  size?: typeof MOUNT_SIZE;
 }
 
 /** The most poses a character can have. */
 export const MAX_POSES = 12;
 /** A pose's id, as R2 keys and addresses use it. */
 export const POSE_ID = /^[A-Za-z0-9]{8}$/;
+/** The squares a mount pose makes a character's tokens. */
+export const MOUNT_SIZE = 2;
 
 /** The pose a character is in now: the one of their poses `pose` names, or null (their usual picture or figure). */
 export function poseOf(c: Pick<Character, "poses" | "pose">): CharacterPose | null {
   return (c.pose && c.poses?.find((p) => p.id === c.pose)) || null;
+}
+
+/** A pose's size as it's chosen: 1 or 2 squares (a number, or as an address writes it); null when it isn't one. */
+export function cleanPoseSize(v: unknown): 1 | typeof MOUNT_SIZE | null {
+  if (v === 1 || v === "1") return 1;
+  if (v === MOUNT_SIZE || v === String(MOUNT_SIZE)) return MOUNT_SIZE;
+  return null;
+}
+
+/** The squares a character's pose makes their tokens: MOUNT_SIZE in a mount pose; null for their tokens' own size. */
+export function poseSquares(c: Pick<Character, "poses" | "pose">): number | null {
+  return poseOf(c)?.size === MOUNT_SIZE ? MOUNT_SIZE : null;
+}
+
+/**
+ * The size a character's token is to be for the pose they're in (`squares`, from poseSquares), and
+ * the size it keeps to go back to; null when it's right as it is. Into a mount pose it becomes
+ * MOUNT_SIZE and keeps the size it was (unless it was that already). Out of it, it's the size it
+ * kept again, unless someone made it another size meanwhile: that size stays, and nothing is kept.
+ */
+export function poseSize(t: Pick<TokenItem, "size" | "usualSize">, squares: number | null): { size: number; usualSize: number | null } | null {
+  const kept = t.usualSize ?? null;
+  if (squares !== null) return kept !== null || t.size === squares ? null : { size: squares, usualSize: t.size };
+  if (kept === null) return null;
+  return { size: t.size === MOUNT_SIZE ? kept : t.size, usualSize: null };
+}
+
+/**
+ * What a character's token is to change for the pose they're in (poseSize), with where it then
+ * stands: grown or shrunk about its centre, and on the grid as the board snaps a token of its new
+ * size when it was on the grid and the scene snaps (geometry.ts resizedCenter). Null: nothing.
+ */
+export function poseResize(
+  t: Pick<TokenItem, "x" | "y" | "size" | "usualSize">,
+  squares: number | null,
+  grid: GridSettings,
+  snaps: boolean,
+): { size: number; usualSize: number | null; x: number; y: number } | null {
+  const next = poseSize(t, squares);
+  if (!next) return null;
+  const at = next.size === t.size ? { x: t.x, y: t.y } : resizedCenter(t, t.size, next.size, grid, snaps);
+  return { ...next, x: at.x, y: at.y };
 }
 
 /**

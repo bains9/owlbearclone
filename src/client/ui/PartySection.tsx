@@ -9,7 +9,7 @@
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BedDouble, GalleryHorizontalEnd, ImagePlus, PersonStanding, Plus, Sunrise, Trash2, Undo2, UserRound, UserRoundCheck } from "lucide-preact";
-import { MAX_POSES, SCRIPT_VERSION, characterLabel, longRestGain, type Character, type CharacterPlayer, type CharacterPose, type RestKind } from "../../shared/characters";
+import { MAX_POSES, MOUNT_SIZE, SCRIPT_VERSION, characterLabel, longRestGain, type Character, type CharacterPlayer, type CharacterPose, type RestKind } from "../../shared/characters";
 import { CHARACTER_DICE, PLAIN_DICE, diceClass, diceSet, type DiceSetId } from "../../shared/diceSets";
 import { classFigureOf, figureOf } from "../npcs/pcTokens";
 import { PC_FIGURE_CHOICES } from "../npcs/table";
@@ -33,6 +33,7 @@ import {
   setCharacterFigure,
   setCharacterPicture,
   setCharacterPlayer,
+  setCharacterPoseSize,
   undoRest,
 } from "../party";
 import { ConfirmDialog, cx, useRoom, useRoomState } from "./common";
@@ -134,9 +135,11 @@ function PoseRow(props: { c: Character; pose: CharacterPose; busy: boolean; act:
   const room = useRoom();
   const { c, pose, busy, act } = props;
   const [name, setName] = useState(pose.name);
+  const [mount, setMount] = useState(pose.size === MOUNT_SIZE);
   const [asking, setAsking] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   useEffect(() => setName(pose.name), [pose.name]);
+  useEffect(() => setMount(pose.size === MOUNT_SIZE), [pose.size]);
   const rename = () => {
     const next = name.trim();
     if (!next || next === pose.name) return setName(pose.name);
@@ -175,6 +178,27 @@ function PoseRow(props: { c: Character; pose: CharacterPose; busy: boolean; act:
           if (f) void act(() => replacePosePicture(room, c, pose, f));
         }}
       />
+      <label class="party-pose-mount small" title="On a mount, their tokens are two squares while they're in this pose, in every room">
+        <input
+          type="checkbox"
+          checked={mount}
+          disabled={busy}
+          onChange={(e) => {
+            const on = e.currentTarget.checked;
+            // Ticked at once; untouched again if the Worker says no.
+            setMount(on);
+            void act(async () => {
+              try {
+                await setCharacterPoseSize(room, c, pose, on ? MOUNT_SIZE : 1);
+              } catch (err) {
+                setMount(pose.size === MOUNT_SIZE);
+                throw err;
+              }
+            });
+          }}
+        />
+        Mount: 2 squares
+      </label>
       {asking && (
         <ConfirmDialog
           title="Take this pose away?"
@@ -199,7 +223,8 @@ function Poses(props: { c: Character; busy: boolean; act: (fn: () => Promise<unk
   return (
     <div class="party-poses">
       <p class="small muted">
-        Pictures of {c.name} in other poses. Pick one on their card, under Pose: their tokens show it for everyone, in every room, on the flat map and in 3D.
+        Pictures of {c.name} in other poses. Pick one on their card, under Pose: their tokens show it for everyone, in every room, on the flat map and in 3D. Tick Mount for one on horseback
+        or another big mount: their tokens are two squares while they're in it.
       </p>
       {poses.length > 0 && (
         <ul class="party-pose-list">

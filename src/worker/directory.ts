@@ -7,7 +7,7 @@ import { openJson, sealJson } from "./seal";
 import { pack, readTables, unpack, writeRows, type Packed, type Snapshot } from "./snapshot";
 import { DurableObject } from "cloudflare:workers";
 import type { RoomSummary } from "../shared/types";
-import { MAX_POSES, MAX_PRAYED_SPELLS, type CharacterPose } from "../shared/characters";
+import { MAX_POSES, MAX_PRAYED_SPELLS, MOUNT_SIZE, type CharacterPose } from "../shared/characters";
 import { MAX_LIBRARY, MAX_LIBRARY_BYTES, isShelf, type LibraryEntry, type Shelf } from "../shared/library";
 import { VAULT_LIMITS, noteTitle, type VaultFileInfo, type VaultIndex, type VaultSearchHit } from "../shared/vault";
 
@@ -114,6 +114,12 @@ export class Directory extends DurableObject<Env> {
       this.sql.exec(
         `CREATE TABLE IF NOT EXISTS character_poses (sheet_id TEXT NOT NULL, pose_id TEXT NOT NULL, name TEXT NOT NULL, version TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (sheet_id, pose_id))`,
       );
+      try {
+        // How many squares a pose makes their tokens (1, or MOUNT_SIZE for a mount); kept before there were mounts: 1.
+        this.sql.exec(`ALTER TABLE character_poses ADD COLUMN size INTEGER NOT NULL DEFAULT 1`);
+      } catch {
+        // Already there.
+      }
       this.sql.exec(`CREATE TABLE IF NOT EXISTS character_pose (sheet_id TEXT PRIMARY KEY, pose_id TEXT NOT NULL)`);
       // The GM's own monsters and NPCs, for every room (shared/library.ts); their pictures are in R2.
       // What each kind of creature starts with, in every room (shared/tokenStats.ts).
@@ -632,10 +638,12 @@ export class Directory extends DurableObject<Env> {
   /** Each character's poses, by sheet id, in the order they were added (worker/characters.ts). */
   characterPoses(): Record<string, CharacterPose[]> {
     const out: Record<string, CharacterPose[]> = {};
-    const rows = this.sql.exec<{ sheet_id: string; pose_id: string; name: string; version: string }>(
-      `SELECT sheet_id, pose_id, name, version FROM character_poses ORDER BY at, pose_id`,
+    const rows = this.sql.exec<{ sheet_id: string; pose_id: string; name: string; version: string; size: number }>(
+      `SELECT sheet_id, pose_id, name, version, size FROM character_poses ORDER BY at, pose_id`,
     );
-    for (const r of rows) (out[r.sheet_id] ??= []).push({ id: r.pose_id, name: r.name, picture: r.version });
+    for (const r of rows) {
+      (out[r.sheet_id] ??= []).push({ id: r.pose_id, name: r.name, picture: r.version, ...(r.size === MOUNT_SIZE ? { size: MOUNT_SIZE } : {}) });
+    }
     return out;
   }
 
@@ -647,16 +655,25 @@ export class Directory extends DurableObject<Env> {
 
   /**
    * Adds one of a character's poses, or gives one they have a new picture (its picture is already in
-   * R2). False, and nothing changed, when it's a new one and they have MAX_POSES already.
+   * R2). False, and nothing changed, when it's a new one and they have MAX_POSES already. A new one
+   * is `size` squares (1, or MOUNT_SIZE for a mount); one given a new picture keeps its size.
    */
-  putCharacterPose(sheetId: string, poseId: string, name: string, version: string, at: number): boolean {
+  putCharacterPose(sheetId: string, poseId: string, name: string, version: string, at: number, size = 1): boolean {
     if (this.sql.exec(`SELECT 1 FROM character_poses WHERE sheet_id = ? AND pose_id = ?`, sheetId, poseId).toArray().length) {
       this.sql.exec(`UPDATE character_poses SET name = ?, version = ? WHERE sheet_id = ? AND pose_id = ?`, name, version, sheetId, poseId);
       return true;
     }
     const n = this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM character_poses WHERE sheet_id = ?`, sheetId).one().n;
     if (n >= MAX_POSES) return false;
-    this.sql.exec(`INSERT INTO character_poses (sheet_id, pose_id, name, version, at) VALUES (?, ?, ?, ?, ?)`, sheetId, poseId, name, version, at);
+    this.sql.exec(
+      `INSERT INTO character_poses (sheet_id, pose_id, name, version, at, size) VALUES (?, ?, ?, ?, ?, ?)`,
+      sheetId,
+      poseId,
+      name,
+      version,
+      at,
+      size === MOUNT_SIZE ? MOUNT_SIZE : 1,
+    );
     return true;
   }
 
@@ -664,6 +681,13 @@ export class Directory extends DurableObject<Env> {
   renameCharacterPose(sheetId: string, poseId: string, name: string): boolean {
     if (!this.sql.exec(`SELECT 1 FROM character_poses WHERE sheet_id = ? AND pose_id = ?`, sheetId, poseId).toArray().length) return false;
     this.sql.exec(`UPDATE character_poses SET name = ? WHERE sheet_id = ? AND pose_id = ?`, name, sheetId, poseId);
+    return true;
+  }
+
+  /** Makes one of a character's poses `size` squares: 1, or MOUNT_SIZE for a mount. False when they haven't got it. */
+  setCharacterPoseSize(sheetId: string, poseId: string, size: number): boolean {
+    if (!this.sql.exec(`SELECT 1 FROM character_poses WHERE sheet_id = ? AND pose_id = ?`, sheetId, poseId).toArray().length) return false;
+    this.sql.exec(`UPDATE character_poses SET size = ? WHERE sheet_id = ? AND pose_id = ?`, size === MOUNT_SIZE ? MOUNT_SIZE : 1, sheetId, poseId);
     return true;
   }
 

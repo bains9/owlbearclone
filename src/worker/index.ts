@@ -10,7 +10,7 @@ import { GM_OWNER, LIMITS, cleanText, isId } from "../shared/sanitize";
 import type { Asset, Role } from "../shared/types";
 import { clearCookie, isGm, passwordMatches, sessionCookie, signWith, verifyWith } from "./auth";
 import { FIGURE_ICON, MAX_PICTURE_BYTES, castOnSheet, forgetParty, healOnSheet, isWeaponName, keepHp, longRestBackOnSheet, longRestOnSheet, pictureFor, pictureKey, playsCharacter, poseKey, prayedChange, readParty, restOnSheet, sheetsAddressOk, spendOnSheet } from "./characters";
-import { MAX_HEAL, MAX_POSES, MAX_SPEND, POSE_ID, characterLabel, cleanPoseName, magicRestDice, restGain } from "../shared/characters";
+import { MAX_HEAL, MAX_POSES, MAX_SPEND, POSE_ID, characterLabel, cleanPoseName, cleanPoseSize, magicRestDice, poseSquares, restGain } from "../shared/characters";
 import { GM_DICE, PLAIN_DICE, isCharacterDice, isDiceSet, isGmDice } from "../shared/diceSets";
 import { rollDice, secureRng } from "../shared/dice";
 import { castList, highestLevel } from "../shared/spellfx";
@@ -146,13 +146,15 @@ async function followEverywhere(env: Env, sheetId: string): Promise<void> {
   const party = await readParty({ directory, files: env.FILES }, caches.default);
   const c = party.characters.find((x) => x.id === sheetId);
   const want = c ? pictureFor(c) : null;
+  // A mount pose makes them two squares; out of it, their tokens are the size they were.
+  const squares = c ? poseSquares(c) : null;
   const rooms = await directory.listRooms();
   await Promise.all(
     rooms.map(async (r) => {
       const room = env.ROOMS.getByName(r.id);
       if (want) {
         await room
-          .followCharacter(sheetId, want)
+          .followCharacter(sheetId, want, squares)
           .catch((err: unknown) => console.error(JSON.stringify({ message: "a character's tokens couldn't follow", room: r.id, error: String(err) })));
       }
       await room.partyChanged().catch(() => undefined);
@@ -589,7 +591,8 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
     if (!known) return fail(404, "Not found.");
     const theirs = await playsCharacter(directory, sheetId, request.headers.get("X-Tabletop-User"));
     if (!theirs && !(await isGm(request, env))) return fail(403, "Only their player or the GM can add or change a character's poses.");
-    // A new pose (POST, its name in ?name=), or a new picture for one (PUT with a picture): the picture is the body.
+    // A new pose (POST, its name in ?name=, and ?size=2 for a mount), or a new picture for one (PUT
+    // with a picture): the picture is the body.
     if ((method === "POST" && !poseId) || (method === "PUT" && poseId && !(request.headers.get("Content-Type") ?? "").startsWith("application/json"))) {
       const id = poseId ?? randomId(8);
       const had = (await directory.characterPoses())[sheetId] ?? [];
@@ -598,6 +601,9 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
       if (!old && had.length >= MAX_POSES) return fail(409, `A character can have ${MAX_POSES} poses at most.`);
       const name = old?.name ?? cleanPoseName(url.searchParams.get("name"));
       if (!name) return fail(400, "Give the pose a name.");
+      const askedSize = url.searchParams.get("size");
+      const size = old ? null : askedSize === null ? 1 : cleanPoseSize(askedSize);
+      if (!old && size === null) return fail(400, "A pose is 1 square or 2 (a mount).");
       const declared = Number(request.headers.get("Content-Length") ?? "0");
       if (declared > MAX_PICTURE_BYTES) return fail(413, `Pictures must be under ${MAX_PICTURE_BYTES / 1024 / 1024} MB.`);
       const body = await request.arrayBuffer();
@@ -607,7 +613,7 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
       if ("refusal" in type) return fail(415, type.refusal);
       const put = await env.FILES.put(poseKey(sheetId, id), body, { httpMetadata: { contentType: type.mime } });
       const version = (put?.httpEtag ?? randomId(12)).replace(/"/g, "").slice(0, 40);
-      if (!(await directory.putCharacterPose(sheetId, id, name, version, Date.now()))) {
+      if (!(await directory.putCharacterPose(sheetId, id, name, version, Date.now(), size ?? 1))) {
         await env.FILES.delete(poseKey(sheetId, id));
         return fail(409, `A character can have ${MAX_POSES} poses at most.`);
       }
@@ -615,10 +621,16 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
       return json({ ok: true, id, poses: (await directory.characterPoses())[sheetId] ?? [] });
     }
     if (method === "PUT" && poseId) {
+      // Its name, its size (1 square, or 2 for a mount), or both.
       const body = await readJson(request);
-      const name = cleanPoseName(body?.name);
-      if (!name) return fail(400, "Give the pose a name.");
-      if (!(await directory.renameCharacterPose(sheetId, poseId, name))) return fail(404, "They haven't got that pose.");
+      const name = body?.name === undefined ? undefined : cleanPoseName(body.name);
+      if (name === null) return fail(400, "Give the pose a name.");
+      const size = body?.size === undefined ? undefined : cleanPoseSize(body.size);
+      if (size === null) return fail(400, "A pose is 1 square or 2 (a mount).");
+      if (name === undefined && size === undefined) return fail(400, "Give the pose a name.");
+      if (!(await directory.characterPoses())[sheetId]?.some((p) => p.id === poseId)) return fail(404, "They haven't got that pose.");
+      if (name !== undefined) await directory.renameCharacterPose(sheetId, poseId, name);
+      if (size !== undefined) await directory.setCharacterPoseSize(sheetId, poseId, size);
       await tell();
       return json({ ok: true, poses: (await directory.characterPoses())[sheetId] ?? [] });
     }

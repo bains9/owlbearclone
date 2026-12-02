@@ -379,7 +379,7 @@ describe("on the page", () => {
   });
 
   it("is in the guide", () => {
-    expect(GUIDE[0].parts[8].title).toBe("GM: a long rest gives HP back too (29 November 2026)");
+    expect(GUIDE[0].parts[9].title).toBe("GM: a long rest gives HP back too (29 November 2026)");
     const part = GUIDE.flatMap((s) => s.parts).find((p) => p.title === "A long rest, and a new day (GM)")!;
     const all = JSON.stringify(part);
     for (const words of ["**Long rest for the party**", "**Long rest (8 hours)**", "only at full body points", "Untick", "**Undo the long rest**"]) expect(all).toContain(words);

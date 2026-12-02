@@ -303,6 +303,11 @@ export interface TokenItem extends ItemBase {
    * Only the GM sets it. Missing on tokens that don't.
    */
   withParty?: boolean;
+  /**
+   * A character's token a mount pose made bigger (shared/characters.ts poseResize): the size it was
+   * before, which it's given again when they're out of the pose. Missing (or null) on any other token.
+   */
+  usualSize?: number | null;
 }
 
 export type TokenLayer = "character" | "prop";
@@ -433,6 +438,7 @@ export interface MutableFields {
   character: string | null;
   flipped: boolean;
   withParty: boolean;
+  usualSize: number | null;
   shape: DrawShape | FogShape;
   points: number[];
   width: number;

@@ -19,6 +19,18 @@ export const GUIDE: GuideSection[] = [
     "intro": "What's changed in Tabletop, newest first. The latest updates came out on 1 December 2026. If a Tabletop page shows **Update: Reload** in its top bar, click it to get the newest version.",
     "parts": [
       {
+        "title": "Mounts: a pose two squares wide, on horseback or another big mount (1 December 2026)",
+        "steps": [
+          "Open **Tokens & images**, then the poses button beside the character in the **Party**. Under a pose's name, tick **Mount: 2 squares**.",
+          "Pick that pose on their card, under **Pose**: their tokens become two squares at once, in every room, for everyone, on the flat map and in 3D.",
+          "**Usual**, or a pose without the tick, puts each token back to the size it was, where it was."
+        ],
+        "notes": [
+          "A token grows and shrinks where it stands, and stays on the grid. One the GM had made another size goes back to that size.",
+          "A mount's picture: twice as wide as a one-square pose's, at the same scale. See **Poses: pictures of your character lunging, crouching, on horseback** in **Character sheets**."
+        ]
+      },
+      {
         "title": "GM: poses for every character (1 December 2026)",
         "steps": [
           "GM: open **Tokens & images**. Beside any character in the **Party**, played or not, click the poses button (a row of pictures), then **Add a pose** and choose one picture or several. Change a name in its box; the picture button beside a pose gives it a new picture, and the bin takes it away.",
@@ -1833,11 +1845,14 @@ export const GUIDE: GuideSection[] = [
           "Click **Add a pose** and choose a picture, or several at once: each becomes a pose, named after its file (rogue-lunge.png is \"Rogue lunge\").",
           "To rename one, click its name, type, and press Enter. The picture button beside it gives it a new picture; the bin takes it away.",
           "To strike a pose, click it on your character's card, under **Pose**. **Usual** puts you back.",
+          "For a pose on horseback or another big mount, tick **Mount: 2 squares** under its name. While you're in it, your tokens are two squares; out of it, each is the size it was again, where it was.",
           "The GM: the poses button is beside every character in the **Party**, played or not. Add and change their poses there the same way, and pick one on their card."
         ],
         "notes": [
           "Your tokens show the pose at once, in every room, for everyone, on the flat map and in 3D: they keep their place in Initiative, the spells on them and their rings. Nobody needs a room open for it.",
           "A pose is a picture of your own: a full-body picture with a see-through background looks best, and one the same height as your usual picture keeps you the same size.",
+          "A mount's picture: twice as wide. A picture fills its token's width, so a two-square pose's picture twice as wide as a one-square pose's, drawn at the same scale with the feet on its bottom edge, shows rider and mount at their true size next to everyone else.",
+          "If the GM makes a mounted token another size, it keeps the GM's size when you get down.",
           "A character can have 12 poses, kept for every room, like their dice. Their own player and the GM add, change and pick them, not other players. Whoever picks last, it's theirs."
         ]
       },
