@@ -8,6 +8,9 @@ import {
   CARD_TALLEST,
   CARD_WIDTH,
   DOOR_HEIGHT,
+  FOLD_FLAT,
+  FOLD_FROM,
+  MAX_TILT,
   START_TILT,
   WALL_HEIGHT,
   WALL_PIECE_VERTICES,
@@ -17,11 +20,14 @@ import {
   WINDOW_TOP,
   brightnessAt,
   cameraAt,
+  cardFold,
+  cardPose,
   cardSize,
   clampTo,
   coverScale,
   flatSize,
   hpBar,
+  nameTagAt,
   nameTagFade,
   nameTagSize,
   floorScale,
@@ -690,5 +696,96 @@ describe("the guide", () => {
     expect(text).toContain("Players never see more in 3D than on the flat map");
     expect(text).toContain("A token or a built map's object under the fog doesn't stand up for players");
     expect(text).toContain("a building's roof shows to a player only once they've seen the building");
+  });
+});
+
+describe("figures seen from above", () => {
+  const tilts = Array.from({ length: 140 }, (_, i) => 0.01 * (i + 1)).filter((t) => t <= MAX_TILT);
+  // A tall figure (a full-body picture), a square one, a coach on one square and on a mount's two.
+  const cards = [cardSize(1, 454, 1036), cardSize(1, 128, 128), cardSize(1, 1024, 574), cardSize(2, 1024, 574)];
+
+  it("stand upright from the side and at the angle the view opens at, and lie flat from high above", () => {
+    expect(FOLD_FROM).toBe(START_TILT);
+    for (const t of [START_TILT, 1, 1.2, MAX_TILT]) expect(cardFold(t)).toBe(0);
+    for (const t of [FOLD_FLAT, 0.2, 0]) expect(cardFold(t)).toBe(1);
+    // Easing in and out: no jolt as it starts or ends.
+    expect(cardFold(FOLD_FROM - 0.01)).toBeLessThan(0.002);
+    expect(cardFold(FOLD_FLAT + 0.01)).toBeGreaterThan(0.998);
+    // Further down the higher the camera.
+    for (let i = 1; i < tilts.length; i++) expect(cardFold(tilts[i])).toBeLessThanOrEqual(cardFold(tilts[i - 1]));
+  });
+
+  it("are as now while standing", () => {
+    for (const { w, h } of cards) expect(cardPose(0, w, h)).toEqual({ lean: 0, scale: 1, shift: 0 });
+  });
+
+  it("lie in the middle of their stand from overhead, the picture fitted in the token as on the flat map", () => {
+    const tall = cards[0];
+    const flat = cardPose(1, tall.w, tall.h);
+    expect(flat.lean).toBeCloseTo(Math.PI / 2);
+    // Its long side as wide as the card: the picture fitted in a box the card's width.
+    expect(flat.scale * tall.h).toBeCloseTo(tall.w);
+    // Its feet half that towards the camera: its middle over the stand's.
+    expect(flat.shift).toBeCloseTo(tall.w / 2);
+    // A wide picture keeps its size (it's already no taller than wide).
+    const coach = cards[3];
+    expect(cardPose(1, coach.w, coach.h)).toMatchObject({ scale: 1 });
+    expect(cardPose(1, coach.w, coach.h).shift).toBeCloseTo(coach.h / 2);
+  });
+
+  it("never reach over the floor further than the card is wide, or off the middle of their stand", () => {
+    for (const { w, h } of cards) {
+      for (const t of tilts) {
+        const { lean, scale, shift } = cardPose(cardFold(t), w, h);
+        const reach = scale * h * Math.sin(lean);
+        expect(reach).toBeLessThanOrEqual(w + 1e-9);
+        // As far in front of the stand's middle as behind it.
+        expect(shift).toBeCloseTo(reach / 2);
+        expect(scale).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+
+  it("are never seen more edge on than at the angle the view opens at", () => {
+    // How much of its height the camera sees: 1 face on, 0 edge on.
+    const seen = (t: number, lean: number) => Math.sin(Math.min(Math.PI - 1e-9, t + lean));
+    const { w, h } = cards[0];
+    // As it stands now: from high above, a sliver.
+    expect(seen(0.18, 0)).toBeLessThan(0.2);
+    // (A hair less just past it, where the lean eases in.)
+    for (const t of tilts) expect(seen(t, cardPose(cardFold(t), w, h).lean)).toBeGreaterThan(Math.sin(START_TILT) - 0.02);
+  });
+
+  it("have their name in front of their feet as they lie down, and at the stand's front edge while they stand", () => {
+    const r = 0.42, plate = 0.41;
+    expect(nameTagAt(0, r, 0, plate, START_TILT)).toBe(r);
+    expect(nameTagAt(0, r, 0, plate, 1.2)).toBe(r);
+    for (const { w, h } of cards) {
+      for (const t of tilts) {
+        const fold = cardFold(t);
+        const foot = cardPose(fold, w, h).shift;
+        const at = nameTagAt(fold, r, foot, plate, t);
+        expect(at).toBeGreaterThanOrEqual(r);
+        // Lying back to face the camera, its far edge is still in front of the card's feet.
+        if (fold > 0) expect(at - plate * Math.cos(t)).toBeGreaterThanOrEqual(foot - 1e-9);
+      }
+    }
+  });
+
+  it("fold their copies and after-images with them, but not a pose's 3D model", async () => {
+    const view = await source("src/client/room/view3d.ts");
+    expect(view).toContain("fig.card.meshes.push(card)");
+    expect(view).toContain("fig.card.meshes.push(c)");
+    expect(view).toContain("if (f.card && f.card.fold !== fold) foldCard(f.card, fold)");
+  });
+
+  it("are in the guide and in What's new", () => {
+    const section = JSON.stringify(GUIDE.find((g) => g.id === "map-3d"));
+    expect(section).toContain("Look down from higher up and the figures lean back towards you and settle onto their stands");
+    expect(section).toContain("From overhead each lies on its stand with its picture fitted in the token, as on the flat map, its name under it");
+    expect(section).toContain("Seen from above, it moves out in front of the stand, under the picture");
+    const news = GUIDE.find((g) => g.id === "whats-new")!;
+    expect(news.parts[0].title).toBe("3D: figures you can see from above (1 December 2026)");
+    expect(news.parts[0].notes.join(" ")).toContain("so it stays over its own square");
   });
 });

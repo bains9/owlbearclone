@@ -41,10 +41,13 @@ import {
   WALL_SEEN,
   brightnessAt,
   cameraAt,
+  cardFold,
+  cardPose,
   cardSize,
   clampTo,
   flatSize,
   nameTagFade,
+  nameTagAt,
   nameTagSize,
   hpBar,
   frameDistance,
@@ -83,6 +86,8 @@ const FLOOR_PX = 4096;
 const FLOOR_EVERY_MS = 300;
 /** Round the map. */
 const BACKGROUND = "#14161a";
+/** How far a figure's card lying flat on its stand is above the stand's top (squares). */
+const CARD_LIFT = 0.012;
 /** A token that jumps further than this (squares) is put there at once rather than slid. */
 const JUMP = 8;
 /** How long the camera takes to swing to where a table display is pointed (ms). */
@@ -95,6 +100,12 @@ interface Fig {
   face: Group | null;
   /** The address of the 3D model it stands as (view3dFigureModel.ts), or null. */
   model: string | null;
+  /**
+   * Its card's size in squares, mirrored (-1) or not, how far it was last folded down towards its
+   * stand (cardFold; -1 not yet) and how far forward that put its feet, and the card and its
+   * copies' cards, all folded alike.
+   */
+  card: { w: number; h: number; flip: number; fold: number; foot: number; meshes: Mesh[] } | null;
   /** Its materials, each with its own colour before shading. */
   tints: { material: MeshBasicMaterial | MeshLambertMaterial; color: Color }[];
   geometries: BufferGeometry[];
@@ -106,7 +117,7 @@ interface Fig {
    * Its name, as the flat map shows it under the token: on a plate at the front of its stand,
    * turned to the camera (a standing figure's), or on the floor below it (a flat one's).
    */
-  tag: { name: string; turn: Group | null; plate: Mesh; mat: MeshBasicMaterial; h: number; opacity: number } | null;
+  tag: { name: string; turn: Group | null; plate: Mesh; mat: MeshBasicMaterial; h: number; full: number; z: number; opacity: number } | null;
   /**
    * Copies of it standing round it (Mirror Image, Blur), or after-images where it was a moment ago
    * (Haste, a spectral beast): each a card like its own, faint, moved each frame.
@@ -537,7 +548,7 @@ export class View3D implements View3dControls {
 
   private makeFig(s: Standee, look: string): Fig {
     const group = new Group();
-    const fig: Fig = { group, face: null, model: null, tints: [], geometries: [], look, to: new Vector3(), shade: 1, copies: null, tag: null };
+    const fig: Fig = { group, face: null, model: null, card: null, tints: [], geometries: [], look, to: new Vector3(), shade: 1, copies: null, tag: null };
     const pic = this.pictureOf(s);
     const faded = s.opacity < 0.999;
     const tint = (material: MeshBasicMaterial | MeshLambertMaterial, color: string | number) => {
@@ -590,6 +601,7 @@ export class View3D implements View3dControls {
       const turn = new Group();
       turn.position.y = 0.04;
       tag.plate.position.z = r;
+      tag.z = r;
       turn.add(tag.plate);
       group.add(turn);
       tag.turn = turn;
@@ -616,6 +628,8 @@ export class View3D implements View3dControls {
     const geo = new PlaneGeometry(w, h);
     geo.translate(0, h / 2, 0);
     fig.geometries.push(geo);
+    // Folded down onto its stand from high above (foldCard): its card, or only its copies' cards.
+    fig.card = { w, h, flip: s.flip ? -1 : 1, fold: -1, foot: 0, meshes: [] };
     const model = s.model ? this.readyModel(s.model) : null;
     if (model) {
       // ...and its pose's 3D model on it, at its real size whatever the token's size, turned as the
@@ -641,6 +655,7 @@ export class View3D implements View3dControls {
       face.add(card);
       group.add(face);
       fig.face = face;
+      fig.card.meshes.push(card);
     }
     if (s.copies) {
       // Its copies: the same card, faint, each turned to the camera as it is.
@@ -652,6 +667,7 @@ export class View3D implements View3dControls {
         const c = new Mesh(geo, m);
         if (s.flip) c.scale.x = -1;
         c.renderOrder = 2;
+        fig.card.meshes.push(c);
         const f = new Group();
         f.position.y = lift;
         f.add(c);
@@ -788,13 +804,12 @@ export class View3D implements View3dControls {
     const plate = new Mesh(geo, mat);
     plate.renderOrder = 3;
     // How tall a name's row is: what the fade goes by.
-    fig.tag = { name: key, turn: null, plate, mat, h: h / made.rows, opacity: s.opacity };
+    fig.tag = { name: key, turn: null, plate, mat, h: h / made.rows, full: h, z: 0, opacity: s.opacity };
     return fig.tag;
   }
 
   /** Name plates turned to the camera, and faded as it goes far off. */
-  private turnTags(turn: number): void {
-    const tilt = this.controls.getPolarAngle();
+  private turnTags(turn: number, tilt: number, fold: number): void {
     // In CSS pixels: the letters as big as they look, whatever the screen's density.
     const screenH = this.el.clientHeight || 1;
     const p = new Vector3();
@@ -805,6 +820,8 @@ export class View3D implements View3dControls {
         t.turn.rotation.y = turn;
         // Tipped back to face the camera: upright from the side, lying flat from straight above.
         t.plate.rotation.x = tilt - Math.PI / 2;
+        // In front of the card's feet as it lies down: under the picture.
+        t.plate.position.z = nameTagAt(fold, t.z, f.face ? (f.card?.foot ?? 0) : 0, t.full, tilt);
       }
       t.plate.getWorldPosition(p);
       const fade = nameTagFade(t.h, this.camera.position.distanceTo(p), screenH, FOV);
@@ -1469,13 +1486,16 @@ export class View3D implements View3dControls {
     const sliding = steps.some(Boolean);
     const weathering = this.weather.step(performance.now(), this.controls.target, this.camera.position.distanceTo(this.controls.target));
     if (moved || aiming || sliding || weathering || this.dirty) {
-      // Every figure's card faces the camera's way.
+      // Every figure's card faces the camera's way, folding down onto its stand as the camera rises.
       const turn = this.controls.getAzimuthalAngle();
+      const tilt = this.controls.getPolarAngle();
+      const fold = cardFold(tilt);
       for (const f of this.figs.values()) {
         if (f.face) f.face.rotation.y = turn;
         for (const c of f.copies?.faces ?? []) c.rotation.y = turn;
+        if (f.card && f.card.fold !== fold) foldCard(f.card, fold);
       }
-      this.turnTags(turn);
+      this.turnTags(turn, tilt, fold);
       this.renderer.render(this.world, this.camera);
       this.dirty = false;
     }
@@ -1499,4 +1519,20 @@ export class View3D implements View3dControls {
     e.preventDefault();
     this.opts.onLost();
   };
+}
+
+/**
+ * Folds a figure's card (and its copies') `fold` of the way down onto its stand (cardPose): from
+ * high above, a card standing upright would be seen edge on, a sliver.
+ */
+function foldCard(c: NonNullable<Fig["card"]>, fold: number): void {
+  c.fold = fold;
+  const { lean, scale, shift } = cardPose(fold, c.w, c.h);
+  c.foot = shift;
+  for (const m of c.meshes) {
+    m.rotation.x = -lean;
+    m.scale.set(scale * c.flip, scale, scale);
+    // Lying down, a hair above the stand's top, so the two don't flicker through each other.
+    m.position.set(0, CARD_LIFT * fold, shift);
+  }
 }

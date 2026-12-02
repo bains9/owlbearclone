@@ -520,8 +520,8 @@ describe("the guide", () => {
   it("leads What's new with mounts", () => {
     const news = GUIDE.find((s) => s.id === "whats-new")!;
     expect(news.intro).toContain("The latest updates came out on 1 December 2026.");
-    expect(news.parts[1].title).toBe("Mounts: a pose two squares wide, on horseback or another big mount (1 December 2026)");
-    const all = [...news.parts[1].steps, ...news.parts[1].notes].join(" ");
+    expect(news.parts[2].title).toBe("Mounts: a pose two squares wide, on horseback or another big mount (1 December 2026)");
+    const all = [...news.parts[2].steps, ...news.parts[2].notes].join(" ");
     expect(all).toContain("tick **Mount: 2 squares**");
     expect(all).toContain("back to the size it was, where it was");
     expect(all).toContain("A mount's picture: twice as wide");

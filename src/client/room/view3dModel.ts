@@ -51,6 +51,10 @@ export const START_TILT = 0.85;
 export const MAX_TILT = 1.38;
 /** The camera's field of view, top to bottom, in degrees. */
 export const FOV = 40;
+/** A figure's card stands upright while the camera is at least this far from straight down (radians)... */
+export const FOLD_FROM = START_TILT;
+/** ...and lies flat on its stand, as the flat map draws the token, from this close to straight down. */
+export const FOLD_FLAT = 0.3;
 
 /** What covers the floor for this page (the fog and the dark), small, as how covered each spot is. */
 export interface CoverMap {
@@ -533,6 +537,44 @@ export function cardSize(size: number, pw: number, ph: number): { w: number; h: 
   const w = size * CARD_WIDTH;
   const ratio = pw > 0 && ph > 0 ? Math.min(CARD_TALLEST, ph / pw) : 1;
   return { w, h: w * ratio };
+}
+
+/**
+ * How far figures' cards have folded down towards their stands for the camera's `tilt` (radians
+ * from straight down): 0 standing upright (FOLD_FROM and lower), 1 lying flat (FOLD_FLAT and
+ * higher), easing in and out between. From high above, a card standing upright is seen edge on.
+ */
+export function cardFold(tilt: number): number {
+  const x = clampTo((FOLD_FROM - tilt) / (FOLD_FROM - FOLD_FLAT), 0, 1);
+  return x * x * (3 - 2 * x);
+}
+
+/**
+ * A card `w` by `h` squares folded `fold` of the way down (cardFold): leaning back `lean` radians
+ * about its feet, away from the camera, so its picture faces up to it; `scale`d down towards a
+ * w by w box (a tall figure; a wide picture keeps its size); its feet `shift`ed that many squares
+ * towards the camera, so its middle stays over its stand's. Folded all the way, it lies flat in the
+ * middle of its stand, the picture fitted as the flat map fits it in the token. On the way, a tall
+ * one is made smaller where it would reach further over the floor than w: it stays over its own
+ * square, not its neighbours' or through a wall.
+ */
+export function cardPose(fold: number, w: number, h: number): { lean: number; scale: number; shift: number } {
+  const flat = h > w && h > 0 ? w / h : 1;
+  const lean = (fold * Math.PI) / 2;
+  const reach = h * Math.sin(lean);
+  const scale = Math.min(1 + (flat - 1) * fold, reach > w ? w / reach : 1);
+  return { lean, scale, shift: ((scale * h) / 2) * Math.sin(lean) };
+}
+
+/**
+ * Where a standing figure's name plate, `h` tall, stands, in squares in front of its stand's middle:
+ * at the stand's front edge `r`. Once its card folds down (`fold` over 0) and its feet come
+ * forward (`foot`, cardPose's shift), never so near that the plate, lying back to face a camera at
+ * `tilt`, lies under the card: in front of it, under the picture, as the flat map writes a name
+ * under its token.
+ */
+export function nameTagAt(fold: number, r: number, foot: number, h: number, tilt: number): number {
+  return fold > 0 ? Math.max(r, foot + h * Math.max(0, Math.cos(tilt))) : r;
 }
 
 /**
