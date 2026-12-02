@@ -847,7 +847,7 @@ button:disabled {
   align-items: center;
   gap: 4px;
 }
-/* The GM's poses for a character, under their row (PartySection.tsx Poses). */
+/* A character's poses, under their row, for their player or the GM (PartySection.tsx Poses). */
 .party-poses {
   flex-basis: 100%;
   min-width: 0;
@@ -920,10 +920,11 @@ button:disabled {
   display: flex;
   flex-direction: column;
 }
-/* The GM's: two to a row, so a row isn't taller than five buttons. */
+/* The GM's: three to a row, so a row is two buttons tall: who plays them, their dice and their
+   poses (as on their player's row), then their figure, their picture and back to the figure. */
 .party-gm.gm {
   display: grid;
-  grid-template-columns: repeat(2, auto);
+  grid-template-columns: repeat(3, auto);
 }
 /* The figure button: the list lies over it, unseen, so a click opens the browser's own picker. */
 .party-figure {

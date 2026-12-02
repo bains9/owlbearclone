@@ -319,8 +319,9 @@ export function useCardFolded(): [boolean, (folded: boolean) => void] {
 }
 
 /**
- * The pose a character is in (their poses: pictures their player added in the Party list), for their
- * own player to change: Usual, or one of them. Their tokens show it, in every room, on every page.
+ * The pose a character is in (their poses: pictures their player or the GM added in the Party list),
+ * for their own player or the GM to change: Usual, or one of them. Whoever picks last, it's theirs.
+ * Their tokens show it, in every room, on every page.
  */
 function PosePick(props: { c: Character }) {
   const room = useRoom();

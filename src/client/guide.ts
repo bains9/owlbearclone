@@ -19,6 +19,16 @@ export const GUIDE: GuideSection[] = [
     "intro": "What's changed in Tabletop, newest first. The latest updates came out on 1 December 2026. If a Tabletop page shows **Update: Reload** in its top bar, click it to get the newest version.",
     "parts": [
       {
+        "title": "GM: poses for every character (1 December 2026)",
+        "steps": [
+          "GM: open **Tokens & images**. Beside any character in the **Party**, played or not, click the poses button (a row of pictures), then **Add a pose** and choose one picture or several. Change a name in its box; the picture button beside a pose gives it a new picture, and the bin takes it away.",
+          "On their card, click a pose under **Pose**, or **Usual** to put them back in their usual picture or figure. Their tokens change at once, in every room, for everyone."
+        ],
+        "notes": [
+          "Their player still does all of this for their own character. Whoever picks last, it's theirs, and every page shows it. Other players can't."
+        ]
+      },
+      {
         "title": "Poses: a character in another picture, lunging, crouching, on horseback (1 December 2026)",
         "steps": [
           "Players: open **Tokens & images**. Beside your character in the **Party**, click the poses button (a row of pictures), then **Add a pose** and choose one picture or several: each becomes a pose, named after its file. Change a name in its box.",
@@ -26,7 +36,7 @@ export const GUIDE: GuideSection[] = [
           "Your tokens change to it at once, in every room, for everyone, on the flat map and in 3D, keeping their place in Initiative, the spells on them and their rings."
         ],
         "notes": [
-          "Each player's poses are their own: only you add, change or pick your character's, and nobody else, the GM included. See **Poses: pictures of your character lunging, crouching, on horseback** in **Character sheets**."
+          "Only you and the GM add, change or pick your character's poses, not other players. See **Poses: pictures of your character lunging, crouching, on horseback** in **Character sheets**."
         ]
       },
       {
@@ -1822,12 +1832,13 @@ export const GUIDE: GuideSection[] = [
           "Beside your character in the **Party**, click the poses button (a row of pictures). If it isn't there, click **I play** first. Your poses open under your character.",
           "Click **Add a pose** and choose a picture, or several at once: each becomes a pose, named after its file (rogue-lunge.png is \"Rogue lunge\").",
           "To rename one, click its name, type, and press Enter. The picture button beside it gives it a new picture; the bin takes it away.",
-          "To strike a pose, click it on your character's card, under **Pose**. **Usual** puts you back."
+          "To strike a pose, click it on your character's card, under **Pose**. **Usual** puts you back.",
+          "The GM: the poses button is beside every character in the **Party**, played or not. Add and change their poses there the same way, and pick one on their card."
         ],
         "notes": [
           "Your tokens show the pose at once, in every room, for everyone, on the flat map and in 3D: they keep their place in Initiative, the spells on them and their rings. Nobody needs a room open for it.",
           "A pose is a picture of your own: a full-body picture with a see-through background looks best, and one the same height as your usual picture keeps you the same size.",
-          "A character can have 12 poses, kept for every room, like their dice. Only their own player adds, changes or picks them: not other players, and not the GM."
+          "A character can have 12 poses, kept for every room, like their dice. Their own player and the GM add, change and pick them, not other players. Whoever picks last, it's theirs."
         ]
       },
       {

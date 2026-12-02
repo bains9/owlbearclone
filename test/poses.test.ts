@@ -1,9 +1,10 @@
 // A character's poses, 1 December 2026: pictures of them in other poses (lunging, crouching, on
-// horseback...) that their own player adds, kept for every room; only that player picks the one they're
-// in, on their card, and their tokens show it in every room at once: each Room swaps their tokens'
-// picture itself (Room.followCharacter), named as the pages name it (shared wantedPicture, client
-// characterAssetName), so the GM's page (followPictures) agrees and doesn't swap them back. The
-// tokens keep their place in initiative, their spells and their rings. The characters are made up.
+// horseback...) that their own player or the GM adds, kept for every room; that player or the GM picks
+// the one they're in, on their card (test/gmPoses.test.ts has who may), and their tokens show it in
+// every room at once: each Room swaps their tokens' picture itself (Room.followCharacter), named as
+// the pages name it (shared wantedPicture, client characterAssetName), so the GM's page
+// (followPictures) agrees and doesn't swap them back. The tokens keep their place in initiative,
+// their spells and their rings. The characters are made up.
 import { describe, expect, it, vi } from "vitest";
 import { GUIDE } from "../src/client/guide";
 import { characterAssetName, poseNameFromFile, posePictureUrl, stalePictures } from "../src/client/party";
@@ -170,17 +171,23 @@ describe("the Worker's reading of the party", () => {
 });
 
 describe("the guide", () => {
-  it("leads What's new with poses, and says how in Character sheets", () => {
+  it("has poses in What's new, under the GM's, and says how in Character sheets", () => {
     const news = GUIDE.find((s) => s.id === "whats-new")!;
     expect(news.intro).toContain("The latest updates came out on 1 December 2026.");
-    expect(news.parts[0].title).toBe("Poses: a character in another picture, lunging, crouching, on horseback (1 December 2026)");
-    expect(news.parts[0].steps[0]).toMatch(/^Players: open \*\*Tokens & images\*\*\. Beside your character/);
+    expect(news.parts[1].title).toBe("Poses: a character in another picture, lunging, crouching, on horseback (1 December 2026)");
+    expect(news.parts[1].steps[0]).toMatch(/^Players: open \*\*Tokens & images\*\*\. Beside your character/);
     const sheets = GUIDE.flatMap((s) => s.parts).find((p) => p.title === "Poses: pictures of your character lunging, crouching, on horseback");
     expect(sheets).toBeDefined();
     expect(sheets!.steps.join(" ")).toContain("**Add a pose**");
     expect(sheets!.steps.join(" ")).toContain("**I play**");
     expect(sheets!.steps.join(" ")).toContain("**Usual**");
-    expect(sheets!.notes.join(" ")).toContain("Only their own player adds, changes or picks them: not other players, and not the GM.");
+    expect(sheets!.steps.join(" ")).toContain("The GM: the poses button is beside every character in the **Party**, played or not.");
+    expect(sheets!.notes.join(" ")).toContain("Their own player and the GM add, change and pick them, not other players. Whoever picks last, it's theirs.");
+    expect(news.parts[1].notes.join(" ")).toContain("Only you and the GM add, change or pick your character's poses, not other players.");
+    // No word left about poses saying the GM can't.
+    const aboutPoses = GUIDE.flatMap((s) => s.parts).filter((p) => /pose/i.test(p.title));
+    expect(aboutPoses.length).toBeGreaterThanOrEqual(3);
+    expect(JSON.stringify(aboutPoses)).not.toMatch(/the GM included|and not the GM|not the GM/);
     expect(sheets!.notes.join(" ")).toContain("in every room, for everyone");
   });
 });
@@ -189,27 +196,32 @@ describe("who adds and picks them", () => {
   const fs = (async () => (await import(/* @vite-ignore */ "node:" + "fs")) as { readFileSync(path: URL, encoding: "utf8"): string })();
   const read = async (p: string) => (await fs).readFileSync(new URL(`../${p}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
-  it("is their own player only, at one of the GM's tables: not another player, not the GM", async () => {
+  it("is their own player or the GM, at one of the GM's tables, by the check the GM's other character actions use: not another player", async () => {
     const worker = await read("src/worker/index.ts");
+    const theirs = 'const theirs = await playsCharacter(directory, sheetId, request.headers.get("X-Tabletop-User"));';
     const poses = worker.slice(worker.indexOf("const posesMatch"), worker.indexOf("const poseMatch"));
-    expect(poses).toContain('if (!((await known()) && (await playsCharacter(directory, sheetId, request.headers.get("X-Tabletop-User"))))) {');
-    expect(poses).toContain('return fail(403, "Only their own player adds or changes a character\'s poses.");');
-    expect(poses).not.toMatch(/isGm\(/);
+    expect(poses).toContain(theirs);
+    expect(poses).toContain('if (!theirs && !(await isGm(request, env))) return fail(403, "Only their player or the GM can add or change a character\'s poses.");');
     const pose = worker.slice(worker.indexOf("const poseMatch"), worker.indexOf("// Anything that isn't shaped like one of our room ids"));
-    expect(pose).toContain('if (!(await playsCharacter(directory, sheetId, request.headers.get("X-Tabletop-User")))) {');
-    expect(pose).not.toMatch(/isGm\(/);
+    expect(pose).toContain(theirs);
+    expect(pose).toContain('if (!theirs && !(await isGm(request, env))) return fail(403, "Only their player or the GM can choose a character\'s pose.");');
+    // The same check as a prayer's, a spell's or a combat rest's.
+    expect(worker).toContain('if (!theirs && !(await isGm(request, env))) return fail(403, "Only their player or the GM can choose what they\'ve prayed for.");');
   });
 
-  it("says who's asking from the page; the poses button and the Pose row are for their own player's page only", async () => {
+  it("says who's asking from the page; the poses button and the Pose row are for the GM's page and their own player's", async () => {
     const party = await read("src/client/party.ts");
     for (const fn of ["addCharacterPose", "replacePosePicture", "renameCharacterPose", "removeCharacterPose", "setCharacterPose"]) {
       const body = party.slice(party.indexOf(`export async function ${fn}(`));
       expect(body.slice(0, body.indexOf("\n}\n")), fn).toContain('"X-Tabletop-User": room.profileInfo.uid');
     }
-    expect(party).toContain("return !room.isGm && !!c.players?.some((p) => p.userId === room.state.me?.userId);");
+    expect(party).toContain("return room.isGm || !!c.players?.some((p) => p.userId === room.state.me?.userId);");
     const section = await read("src/client/ui/PartySection.tsx");
-    expect(section.match(/<PosesButton /g)?.length).toBe(1);
+    // The player's row, beside I play and their dice; the GM's, beside every character's dice.
+    expect(section.match(/<PosesButton /g)?.length).toBe(2);
     expect(section).toMatch(/\{mayChoosePose\(room, c\) && <PosesButton/);
+    const gmRow = section.slice(section.indexOf('<span class="party-gm gm">'));
+    expect(gmRow).toContain("<DicePick c={c} busy={busy} act={act} />\n          <PosesButton c={c} busy={busy} open={posing} toggle={() => setPosing(!posing)} />");
     expect(section).toContain("{posing && mayChoosePose(room, c) && <Poses c={c} busy={busy} act={act} />}");
     expect(await read("src/client/ui/CharacterCard.tsx")).toContain("{!folded && (c.poses?.length ?? 0) > 0 && mayChoosePose(room, c) && <PosePick c={c} />}");
   });

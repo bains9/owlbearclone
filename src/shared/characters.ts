@@ -84,12 +84,12 @@ export interface Character {
   /** The figure the GM chose for them (an icon of PC_FIGURE_CHOICES), when it isn't their class's. */
   figure?: string;
   /**
-   * Pictures of them in other poses (lunging, crouching, on horseback...), which their player adds,
+   * Pictures of them in other poses (lunging, crouching, on horseback...), which their player or the GM adds,
    * kept by the Worker for every room in the order they were added (missing when there are none).
    */
   poses?: CharacterPose[];
   /**
-   * The pose they're in now (the id of one of `poses`), chosen by their player: their tokens show
+   * The pose they're in now (the id of one of `poses`), chosen by their player or the GM: their tokens show
    * its picture, in every room. Missing: their usual picture, or their figure.
    */
   pose?: string;
@@ -124,13 +124,13 @@ export interface Character {
   kiLeft?: number;
 }
 
-/** One of a character's poses: a picture of the GM's own, with a name to pick it by. */
+/** One of a character's poses: a picture their player or the GM added, with a name to pick it by. */
 export interface CharacterPose {
-  /** Eight letters and digits, made when the GM adds it. */
+  /** Eight letters and digits, made when it's added. */
   id: string;
   /** "Lunge", "Crouch", "On horseback". */
   name: string;
-  /** Its picture's version, so pages fetch the new one when the GM replaces it. */
+  /** Its picture's version, so pages fetch the new one when it's replaced. */
   picture: string;
 }
 
@@ -158,7 +158,7 @@ export function wantedPicture(c: Pick<Character, "name" | "picture" | "poses" | 
   return { figure: `${who} · figure ` };
 }
 
-/** A pose's name as the GM types it: trimmed, one line, 1 to 40 characters; null when it isn't one. */
+/** A pose's name as it's typed: trimmed, one line, 1 to 40 characters; null when it isn't one. */
 export function cleanPoseName(v: unknown): string | null {
   if (typeof v !== "string") return null;
   // eslint-disable-next-line no-control-regex

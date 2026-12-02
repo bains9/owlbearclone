@@ -6,7 +6,7 @@
 // undo step. Players' pages and table displays never do it. The characters here are made up.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GUIDE } from "../src/client/guide";
-import { FOLLOW_GRACE_MS, characterAssetName, followPictures, stalePictures } from "../src/client/party";
+import { FOLLOW_GRACE_MS, characterAssetName, followPictures, setCharacterPose, stalePictures } from "../src/client/party";
 import { RoomClient } from "../src/client/room/client";
 import type { Character } from "../src/shared/characters";
 import type { Asset, Player, TokenItem } from "../src/shared/types";
@@ -189,13 +189,51 @@ describe("the GM's page puts the new picture on them", () => {
     await tick();
     expect(change).not.toHaveBeenCalled();
   });
+
+  it("doesn't fight a pose the GM picks on their own page: the Worker's swap lands first, then the party", async () => {
+    const room = roomAs("AbCdEf12345c", "gm");
+    const lunge = { id: "Lunge001", name: "Lunge", picture: "3f9a1c7e0b2d4f6a" };
+    const usual = who({ picture: PICTURE, poses: [lunge] });
+    const posed = who({ picture: PICTURE, poses: [lunge], pose: "Lunge001" });
+    const pictures = { a1: asset("a1", characterAssetName(usual)), a2: asset("a2", characterAssetName(posed)) };
+    room.store.set({ items: { t1: token("t1", "a1") }, assets: pictures, party: { configured: true, characters: [usual], readAt: 1 } });
+    const change = vi.spyOn(room, "change").mockImplementation(() => {});
+    const upload = vi.spyOn(room, "upload");
+    const woken: (() => void)[] = [];
+    const wake = (again: () => void) => void woken.push(again);
+    // RoomPage runs followPictures whenever the items or the party change.
+    room.store.subscribe(() => followPictures(room, Date.now(), wake));
+    const asked: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      asked.push(String(url));
+      if (String(url).includes("/pose?")) {
+        // Before it answers, the Worker has put their token in the pose (Room.followCharacter): this
+        // page hears that first, while its party still has them in their usual picture.
+        room.store.set({ items: { t1: token("t1", "a2") } });
+        return Response.json({ ok: true, pose: "Lunge001" });
+      }
+      return Response.json({ configured: true, characters: [posed], readAt: 2 });
+    });
+    await setCharacterPose(room, usual, "Lunge001");
+    expect(asked[0]).toContain(`/api/characters/${SHEET}/pose?room=AbCdEf12345c`);
+    expect(room.state.party!.characters[0].pose).toBe("Lunge001");
+    // The token was seen "wrong" for a moment, so the page looks again when the wait is over: by then
+    // it's right, and nothing is done.
+    expect(woken.length).toBeGreaterThan(0);
+    for (const again of woken) again();
+    followPictures(room, later(), noWake);
+    await tick();
+    expect(change).not.toHaveBeenCalled();
+    expect(upload).not.toHaveBeenCalled();
+    expect((room.state.items.t1 as TokenItem).assetId).toBe("a2");
+  });
 });
 
 describe("the guide", () => {
   it("says a new picture reaches the tokens on the map, and how", () => {
     const news = GUIDE.find((s) => s.id === "whats-new")!;
     expect(news.intro).toContain("The latest updates came out on 1 December 2026.");
-    const entry = news.parts[3];
+    const entry = news.parts[4];
     expect(entry.title).toBe("GM: a character's new picture reaches their tokens on the map (1 December 2026)");
     expect(entry.steps.join(" ")).toContain("Nothing on the token is lost");
     expect(entry.notes!.join(" ")).toContain("the next time you open it");

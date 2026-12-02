@@ -305,7 +305,7 @@ describe("the guide", () => {
   it("leads What's new with it, and Dice and chat says what it is and where to turn it off", () => {
     const news = GUIDE.find((s) => s.id === "whats-new")!;
     expect(news.intro).toContain("The latest updates came out on 1 December 2026.");
-    const top = news.parts[1];
+    const top = news.parts[2];
     expect(top.title).toBe("CRIT! and FUMBLE! across the screen (1 December 2026)");
     const words = [...top.steps, ...top.notes].join(" ");
     for (const w of ["**CRIT!**", "**FUMBLE!**", "natural 20", "natural 2", "**Crit and fumble splashes**", "full volume", "**Hidden**", "**To GM**", "damage"]) expect(words).toContain(w);
