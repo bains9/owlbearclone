@@ -10,6 +10,7 @@ import { isCharacterDice, type DiceSetId } from "../shared/diceSets";
 import type { Point } from "../shared/geometry";
 import type { Asset, Item, MutableFields, TokenItem } from "../shared/types";
 import { prepareImage } from "./api";
+import { checkModel } from "../shared/glb";
 import { ART_PX, npcSquares } from "./npcs/npcs";
 import { drawPcArt } from "./npcs/pcArt";
 import { classesOf, figureOf, raceOf } from "./npcs/pcTokens";
@@ -44,6 +45,12 @@ export function characterPictureUrl(roomId: string, c: Pick<Character, "id" | "p
 /** Where the picture of one of a character's poses is, for this room's pages. */
 export function posePictureUrl(roomId: string, c: Pick<Character, "id">, pose: CharacterPose): string {
   return `/api/characters/${encodeURIComponent(c.id)}/poses/${encodeURIComponent(pose.id)}?room=${encodeURIComponent(roomId)}&v=${encodeURIComponent(pose.picture)}`;
+}
+
+/** Where the 3D model of one of a character's poses is, for this room's pages; null when it has none. */
+export function poseModelUrl(roomId: string, c: Pick<Character, "id">, pose: CharacterPose): string | null {
+  if (!pose.model) return null;
+  return `/api/characters/${encodeURIComponent(c.id)}/poses/${encodeURIComponent(pose.id)}/model?room=${encodeURIComponent(roomId)}&v=${encodeURIComponent(pose.model)}`;
 }
 
 /** Draws a character's figure token onto a canvas `px` across (for the list's previews, and to upload). */
@@ -932,6 +939,36 @@ export async function removeCharacterPose(room: RoomClient, c: Character, pose: 
     credentials: "same-origin",
   });
   if (!res.ok) throw await poseError(res, "The pose couldn't be taken away");
+  await room.refreshParty();
+}
+
+/**
+ * Their own player or the GM: gives one of a character's poses a 3D model (a .glb file), or a new one. It's
+ * checked here first against the budget (shared/glb.ts), to say at once what's wrong with it; the
+ * Worker checks it again. Their tokens keep their picture; in 3D the model stands in its place.
+ */
+export async function setPoseModel(room: RoomClient, c: Character, pose: CharacterPose, file: File): Promise<void> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const info = checkModel(bytes);
+  if ("refusal" in info) throw new Error(info.refusal);
+  const res = await fetch(`/api/characters/${encodeURIComponent(c.id)}/poses/${encodeURIComponent(pose.id)}/model?room=${encodeURIComponent(room.roomId)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "model/gltf-binary", "X-Tabletop-User": room.profileInfo.uid },
+    body: bytes,
+    credentials: "same-origin",
+  });
+  if (!res.ok) throw await poseError(res, "The model couldn't be saved");
+  await room.refreshParty();
+}
+
+/** Their own player or the GM: takes a pose's 3D model away (the pose and its picture stay). */
+export async function removePoseModel(room: RoomClient, c: Character, pose: CharacterPose): Promise<void> {
+  const res = await fetch(`/api/characters/${encodeURIComponent(c.id)}/poses/${encodeURIComponent(pose.id)}/model?room=${encodeURIComponent(room.roomId)}`, {
+    method: "DELETE",
+    headers: { "X-Tabletop-User": room.profileInfo.uid },
+    credentials: "same-origin",
+  });
+  if (!res.ok) throw await poseError(res, "The model couldn't be taken away");
   await room.refreshParty();
 }
 

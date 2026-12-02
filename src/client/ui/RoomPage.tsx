@@ -929,6 +929,7 @@ export function ProfileDialog(props: { onClose: () => void }) {
   const [dice3d, setDice3d] = useState(loadDice3d);
   const [critSplash, setCritSplash] = useState(loadCritSplash);
   const map3d = useRoomState((s) => s.map3d);
+  const models3d = useRoomState((s) => s.models3d);
   const seasonsOff = useRoomState((s) => s.seasonsOff);
   const gm = useRoomState((s) => s.me?.role === "gm");
   const wheelTurns = useRoomState((s) => s.wheelTurns);
@@ -988,6 +989,18 @@ export function ProfileDialog(props: { onClose: () => void }) {
           The <b>3D</b> button by the zoom buttons: the map tilted like a table, walls standing up and tokens as figures. It shows only what
           you'd see on the flat map. Untick it to take the button away on this device.
         </p>
+        {map3d && (
+          <>
+            <label class="check">
+              <input type="checkbox" checked={models3d} onChange={(e) => room.setModels3d(e.currentTarget.checked)} />
+              Characters as 3D models
+            </label>
+            <p class="small muted">
+              In 3D, a character whose pose has a 3D model stands as that model instead of their picture. Untick it if the 3D view gets slow
+              on this device: they stand as their pictures here, and everyone else still sees the models.
+            </p>
+          </>
+        )}
         {gm && (
           <>
             <label class="field">

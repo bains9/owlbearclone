@@ -50,6 +50,29 @@ export function saveView3d(on: boolean): void {
   write(VIEW_KEY, on);
 }
 
+const MODELS_KEY = "tabletop-map-3d-models";
+
+/**
+ * Whether characters stand as their pose's 3D model in the 3D view on this device (shared/glb.ts):
+ * yes, unless it was turned off here (This device: a slow device, say, keeps their pictures).
+ */
+export function loadModels3d(): boolean {
+  try {
+    return localStorage.getItem(MODELS_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+export function saveModels3d(on: boolean): void {
+  try {
+    if (on) localStorage.removeItem(MODELS_KEY);
+    else localStorage.setItem(MODELS_KEY, "0");
+  } catch {
+    // Not remembered, but still applies until the page reloads.
+  }
+}
+
 /** Whether a table display's address asks for the map in 3D. */
 export function displayWants3d(search: string): boolean {
   return new URLSearchParams(search).get("view") === "3d";

@@ -19,6 +19,19 @@ export const GUIDE: GuideSection[] = [
     "intro": "What's changed in Tabletop, newest first. The latest updates came out on 1 December 2026. If a Tabletop page shows **Update: Reload** in its top bar, click it to get the newest version.",
     "parts": [
       {
+        "title": "Poses in 3D: your character standing as a 3D model (1 December 2026)",
+        "steps": [
+          "Open **Tokens & images** and click the poses button beside your character in the **Party** (the GM has one beside every character).",
+          "Beside a pose, click the 3D model button (a box) and choose its model: one `.glb` file.",
+          "Pick that pose on your character's card. In 3D your tokens stand as the model, at its real size (on a mount's two squares too), turned the way the token is turned on the flat map. The flat map keeps the pose's picture."
+        ],
+        "notes": [
+          "So the 3D view stays quick on every device, a model can be 2 MB at most, with up to 10,000 triangles and one texture up to 1024 pixels, or none. Table says what's wrong with one that isn't, and doesn't keep it.",
+          "On a slow device, untick **Characters as 3D models** under **Change your name or colour** in **Chat & dice**: there, characters stand as their pictures. Everyone else still sees the models.",
+          "See **Poses in 3D: a model instead of the picture** in **Character sheets**."
+        ]
+      },
+      {
         "title": "Mounts: a pose two squares wide, on horseback or another big mount (1 December 2026)",
         "steps": [
           "Open **Tokens & images**, then the poses button beside the character in the **Party**. Under a pose's name, tick **Mount: 2 squares**.",
@@ -1854,6 +1867,22 @@ export const GUIDE: GuideSection[] = [
           "A mount's picture: twice as wide. A picture fills its token's width, so a two-square pose's picture twice as wide as a one-square pose's, drawn at the same scale with the feet on its bottom edge, shows rider and mount at their true size next to everyone else.",
           "If the GM makes a mounted token another size, it keeps the GM's size when you get down.",
           "A character can have 12 poses, kept for every room, like their dice. Their own player and the GM add, change and pick them, not other players. Whoever picks last, it's theirs."
+        ]
+      },
+      {
+        "title": "Poses in 3D: a model instead of the picture",
+        "steps": [
+          "Open your poses: in **Tokens & images**, the poses button beside your character in the **Party**.",
+          "Beside a pose, click the 3D model button (a box) and choose the pose's model: one `.glb` file (binary glTF).",
+          "Under the pose, **3D model** shows how tall it stands. Click the box again for a new model, or **Remove** to take it away; the pose and its picture stay.",
+          "Pick the pose on your character's card, under **Pose**."
+        ],
+        "notes": [
+          "In 3D your tokens in that pose stand as the model, turned the way the token is turned on the flat map (rotate it there to face another way). The flat map always shows the pose's picture.",
+          "Models are in metres, as glTF is: a person stands about 1.8 m, and a model stands as tall as it says. One made at the wrong size (centimetres, say) is refused.",
+          "So the 3D view stays quick on an old iPad or a TV, a model can be 2 MB at most, with up to 10,000 triangles and one texture of up to 1024 by 1024 pixels for the whole model, or no texture (each part its own colour). It can't need compression (Draco or meshopt), and its texture must be inside the file. Table says what's wrong with one that isn't, and doesn't keep it.",
+          "The picture stands while the model loads, and stays if it can't be shown. Each device downloads a model once.",
+          "On a slow device, untick **Characters as 3D models** under **Change your name or colour** in **Chat & dice**: characters stand as their pictures on that device only."
         ]
       },
       {

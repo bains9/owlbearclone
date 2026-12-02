@@ -1,6 +1,7 @@
-// A picture's width and height, read from the start of its bytes, for the Worker: a character's
-// pose or picture put into a room as one of its pictures (poses.ts) needs its size, as an upload
-// from a page brings it. PNG, JPEG, WebP (lossy, lossless and extended) and GIF: what uploads are.
+// A picture's width and height, read from the start of its bytes. The Worker's: a character's pose
+// or picture put into a room as one of its pictures (worker/room.ts followCharacter) needs its size,
+// as an upload from a page brings it. Both sides': a 3D model's texture is held to a size (glb.ts).
+// PNG, JPEG, WebP (lossy, lossless and extended) and GIF: what uploads are.
 
 /** The bytes to read: enough for any of the four (a JPEG's size can sit after big metadata). */
 export const SIZE_BYTES = 256 * 1024;

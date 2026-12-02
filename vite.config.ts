@@ -65,6 +65,12 @@ export default defineConfig({
     // The browser's pages (not the Worker's): the app, and Dungeon's builder's 3D view
     // (look3d.html), which Dungeon frames.
     client: {
+      // The 3D view fetches three's glTF loader only when a pose's 3D model is first shown
+      // (room/view3dFigureModel.ts): prepared with the rest at the start, so the dev server
+      // doesn't come across it mid-page and hand out an address it has just replaced.
+      optimizeDeps: {
+        include: ["three/examples/jsm/loaders/GLTFLoader.js"],
+      },
       build: {
         rollupOptions: {
           input: {

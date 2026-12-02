@@ -121,6 +121,15 @@ export class Directory extends DurableObject<Env> {
         // Already there.
       }
       this.sql.exec(`CREATE TABLE IF NOT EXISTS character_pose (sheet_id TEXT PRIMARY KEY, pose_id TEXT NOT NULL)`);
+      // A pose's 3D model (shared/glb.ts): its version and how tall it stands; the file is in R2
+      // (characters.ts poseModelKey). Added 2026-12-01: poses kept before have none.
+      for (const column of ["model TEXT", "model_height REAL"]) {
+        try {
+          this.sql.exec(`ALTER TABLE character_poses ADD COLUMN ${column}`);
+        } catch {
+          // Already there.
+        }
+      }
       // The GM's own monsters and NPCs, for every room (shared/library.ts); their pictures are in R2.
       // What each kind of creature starts with, in every room (shared/tokenStats.ts).
       this.sql.exec(`CREATE TABLE IF NOT EXISTS creature_stats (id TEXT PRIMARY KEY, data TEXT NOT NULL)`);
@@ -638,13 +647,32 @@ export class Directory extends DurableObject<Env> {
   /** Each character's poses, by sheet id, in the order they were added (worker/characters.ts). */
   characterPoses(): Record<string, CharacterPose[]> {
     const out: Record<string, CharacterPose[]> = {};
-    const rows = this.sql.exec<{ sheet_id: string; pose_id: string; name: string; version: string; size: number }>(
-      `SELECT sheet_id, pose_id, name, version, size FROM character_poses ORDER BY at, pose_id`,
+    const rows = this.sql.exec<{ sheet_id: string; pose_id: string; name: string; version: string; size: number; model: string | null; model_height: number | null }>(
+      `SELECT sheet_id, pose_id, name, version, size, model, model_height FROM character_poses ORDER BY at, pose_id`,
     );
     for (const r of rows) {
-      (out[r.sheet_id] ??= []).push({ id: r.pose_id, name: r.name, picture: r.version, ...(r.size === MOUNT_SIZE ? { size: MOUNT_SIZE } : {}) });
+      (out[r.sheet_id] ??= []).push({
+        id: r.pose_id,
+        name: r.name,
+        picture: r.version,
+        ...(r.size === MOUNT_SIZE ? { size: MOUNT_SIZE } : {}),
+        ...(r.model ? { model: r.model, ...(typeof r.model_height === "number" ? { modelHeight: r.model_height } : {}) } : {}),
+      });
     }
     return out;
+  }
+
+  /** Gives one of a character's poses its 3D model (its file is already in R2), or takes it away (null). False when they haven't got the pose. */
+  setCharacterPoseModel(sheetId: string, poseId: string, model: { version: string; height: number } | null): boolean {
+    if (!this.sql.exec(`SELECT 1 FROM character_poses WHERE sheet_id = ? AND pose_id = ?`, sheetId, poseId).toArray().length) return false;
+    this.sql.exec(
+      `UPDATE character_poses SET model = ?, model_height = ? WHERE sheet_id = ? AND pose_id = ?`,
+      model?.version ?? null,
+      model ? Math.round(model.height * 100) / 100 : null,
+      sheetId,
+      poseId,
+    );
+    return true;
   }
 
   /** The pose each character is in now, by sheet id; a character in their usual picture is missing. */

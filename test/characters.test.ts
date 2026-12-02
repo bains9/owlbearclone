@@ -699,15 +699,15 @@ describe("in Tabletop", () => {
   });
 
   it("is in What's new and has a section of its own, which Room settings links to", async () => {
-    expect(GUIDE[0].parts[49].title).toBe("The party's own tokens, cards and rolls, from their character sheets (28 October 2026)");
+    expect(GUIDE[0].parts[50].title).toBe("The party's own tokens, cards and rolls, from their character sheets (28 October 2026)");
     expect(GUIDE[0].intro).toContain("The latest updates came out on 1 December 2026.");
     const section = GUIDE.find((s) => s.id === "character-sheets")!;
-    expect(section.parts.map((p) => p.title)).toEqual(["Place your character", "A character's card", "A long rest, and a new day (GM)", "Initiative from the sheet", "Set up the character sheets (GM)", "A character's figure, or a picture of your own (GM)", "Poses: pictures of your character lunging, crouching, on horseback", "A character's dice"]);
+    expect(section.parts.map((p) => p.title)).toEqual(["Place your character", "A character's card", "A long rest, and a new day (GM)", "Initiative from the sheet", "Set up the character sheets (GM)", "A character's figure, or a picture of your own (GM)", "Poses: pictures of your character lunging, crouching, on horseback", "Poses in 3D: a model instead of the picture", "A character's dice"]);
     expect(await source("src/client/ui/CharacterSheetsSettings.tsx")).toContain('href="/guide#character-sheets"');
   });
 
   it("leads What's new with the monk woman, under the names the figure list gives", () => {
-    const top = GUIDE[0].parts[7];
+    const top = GUIDE[0].parts[8];
     expect(top.title).toBe("GM: a monk woman for the party's tokens (30 November 2026)");
     const words = [...top.steps, ...top.notes].join("\n");
     for (const name of ["Monk (woman)", "Monk (man)"]) {

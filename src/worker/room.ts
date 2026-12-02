@@ -70,7 +70,7 @@ import { bringsCompass, isCompass, sceneSnaps } from "../shared/types";
 import { canSeeAsset, helloScenes, playerScene, sceneFor } from "./playerView";
 import { tableSettings } from "./table";
 import { kindAllowed } from "./uploads";
-import { SIZE_BYTES, imageSize } from "./imageSize";
+import { SIZE_BYTES, imageSize } from "../shared/imageSize";
 
 /** What a WebSocket carries: the player, and the browser tab (never shown to anyone else). */
 interface Conn extends Player {

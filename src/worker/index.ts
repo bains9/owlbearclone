@@ -9,8 +9,9 @@ import { randomId } from "../shared/ids";
 import { GM_OWNER, LIMITS, cleanText, isId } from "../shared/sanitize";
 import type { Asset, Role } from "../shared/types";
 import { clearCookie, isGm, passwordMatches, sessionCookie, signWith, verifyWith } from "./auth";
-import { FIGURE_ICON, MAX_PICTURE_BYTES, castOnSheet, forgetParty, healOnSheet, isWeaponName, keepHp, longRestBackOnSheet, longRestOnSheet, pictureFor, pictureKey, playsCharacter, poseKey, prayedChange, readParty, restOnSheet, sheetsAddressOk, spendOnSheet } from "./characters";
+import { FIGURE_ICON, MAX_PICTURE_BYTES, castOnSheet, forgetParty, healOnSheet, isWeaponName, keepHp, longRestBackOnSheet, longRestOnSheet, pictureFor, pictureKey, playsCharacter, poseKey, poseModelKey, prayedChange, readParty, restOnSheet, sheetsAddressOk, spendOnSheet } from "./characters";
 import { MAX_HEAL, MAX_POSES, MAX_SPEND, POSE_ID, characterLabel, cleanPoseName, cleanPoseSize, magicRestDice, poseSquares, restGain } from "../shared/characters";
+import { MODEL_MAX_BYTES, checkModel } from "../shared/glb";
 import { GM_DICE, PLAIN_DICE, isCharacterDice, isDiceSet, isGmDice } from "../shared/diceSets";
 import { rollDice, secureRng } from "../shared/dice";
 import { castList, highestLevel } from "../shared/spellfx";
@@ -558,9 +559,9 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
   }
 
   // A character's poses (shared/characters.ts): pictures their own player or the GM adds, kept for every room.
-  const posesMatch = pathname.match(/^\/api\/characters\/([A-Za-z0-9_-]{20,80})\/poses(?:\/([A-Za-z0-9]{8}))?$/);
+  const posesMatch = pathname.match(/^\/api\/characters\/([A-Za-z0-9_-]{20,80})\/poses(?:\/([A-Za-z0-9]{8})(\/model)?)?$/);
   if (posesMatch) {
-    const [, sheetId, poseId] = posesMatch;
+    const [, sheetId, poseId, modelPath] = posesMatch;
     const directory = env.DIRECTORY.getByName("main");
     const roomId = url.searchParams.get("room") ?? "";
     const known = new RegExp(`^${ROOM_ID}$`).test(roomId) && (await directory.listRooms()).some((r) => r.id === roomId);
@@ -570,6 +571,25 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
       await forgetParty({ directory }, caches.default);
       await followEverywhere(env, sheetId);
     };
+    // A pose's 3D model (shared/glb.ts), for anyone at one of the GM's tables, as its picture is. Its
+    // address names its version (?v=), so a page keeps it for good and fetches a new one only when
+    // it's replaced: each device downloads a model once.
+    if (method === "GET" && poseId && modelPath) {
+      if (!known) return fail(404, "Not found.");
+      const obj = await env.FILES.get(poseModelKey(sheetId, poseId));
+      if (!obj) return fail(404, "No model.");
+      const version = obj.httpEtag.replace(/"/g, "").slice(0, 40);
+      return new Response(obj.body, {
+        headers: {
+          "Content-Type": "model/gltf-binary",
+          "Cache-Control": url.searchParams.get("v") === version ? "private, max-age=31536000, immutable" : "private, max-age=60",
+          ETag: obj.httpEtag,
+          "X-Content-Type-Options": "nosniff",
+          "Content-Security-Policy": "default-src 'none'; sandbox",
+          "Strict-Transport-Security": HSTS,
+        },
+      });
+    }
     if (method === "GET" && poseId) {
       // For anyone at one of the GM's tables: the room's id is the pass, as for their picture.
       if (!known) return fail(404, "Not found.");
@@ -591,6 +611,39 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
     if (!known) return fail(404, "Not found.");
     const theirs = await playsCharacter(directory, sheetId, request.headers.get("X-Tabletop-User"));
     if (!theirs && !(await isGm(request, env))) return fail(403, "Only their player or the GM can add or change a character's poses.");
+    if (poseId && modelPath) {
+      // Their tokens keep their picture (the model stands in its place in 3D), so none is swapped:
+      // every room's pages read the party again, and their 3D views take the model from there.
+      const told = async () => {
+        await forgetParty({ directory }, caches.default);
+        const rooms = await directory.listRooms();
+        await Promise.all(rooms.map((r) => env.ROOMS.getByName(r.id).partyChanged().catch(() => undefined)));
+      };
+      if (method === "PUT") {
+        const declared = Number(request.headers.get("Content-Length") ?? "0");
+        if (declared > MODEL_MAX_BYTES) return fail(413, "A model can be 2 MB at most.");
+        const body = new Uint8Array(await request.arrayBuffer());
+        const info = checkModel(body);
+        if ("refusal" in info) return fail(body.byteLength > MODEL_MAX_BYTES ? 413 : 415, info.refusal);
+        if (!((await directory.characterPoses())[sheetId] ?? []).some((p) => p.id === poseId)) return fail(404, "They haven't got that pose.");
+        const put = await env.FILES.put(poseModelKey(sheetId, poseId), body, { httpMetadata: { contentType: "model/gltf-binary" } });
+        const version = (put?.httpEtag ?? randomId(12)).replace(/"/g, "").slice(0, 40);
+        if (!(await directory.setCharacterPoseModel(sheetId, poseId, { version, height: info.height }))) {
+          // Taken away meanwhile.
+          await env.FILES.delete(poseModelKey(sheetId, poseId));
+          return fail(404, "They haven't got that pose.");
+        }
+        await told();
+        return json({ ok: true, poses: (await directory.characterPoses())[sheetId] ?? [] });
+      }
+      if (method === "DELETE") {
+        await directory.setCharacterPoseModel(sheetId, poseId, null);
+        await env.FILES.delete(poseModelKey(sheetId, poseId));
+        await told();
+        return json({ ok: true, poses: (await directory.characterPoses())[sheetId] ?? [] });
+      }
+      return fail(405, "Method not allowed.");
+    }
     // A new pose (POST, its name in ?name=, and ?size=2 for a mount), or a new picture for one (PUT
     // with a picture): the picture is the body.
     if ((method === "POST" && !poseId) || (method === "PUT" && poseId && !(request.headers.get("Content-Type") ?? "").startsWith("application/json"))) {
@@ -636,7 +689,7 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
     }
     if (method === "DELETE" && poseId) {
       await directory.removeCharacterPose(sheetId, poseId);
-      await env.FILES.delete(poseKey(sheetId, poseId));
+      await env.FILES.delete([poseKey(sheetId, poseId), poseModelKey(sheetId, poseId)]);
       await tell();
       return json({ ok: true, poses: (await directory.characterPoses())[sheetId] ?? [] });
     }

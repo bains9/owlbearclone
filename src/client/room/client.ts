@@ -53,7 +53,7 @@ import type { VttMeta } from "../dd/extract";
 import { saveProfile } from "../identity";
 import type { Profile } from "../identity";
 import { Store } from "../store";
-import { displayWants3d, loadMap3d, loadView3d, saveMap3d, saveView3d } from "../map3d";
+import { displayWants3d, loadMap3d, loadModels3d, loadView3d, saveMap3d, saveModels3d, saveView3d } from "../map3d";
 import type { Board3dSource, View3dControls } from "./view3dModel";
 import { composeBuildUndo } from "./build";
 import { canFold, canFoldPlain, pressX } from "./buildInput";
@@ -228,6 +228,8 @@ export interface RoomState {
   map3d: boolean;
   /** The map is showing in 3D on this device now (only while map3d is on). */
   view3d: boolean;
+  /** In 3D, characters stand as their pose's 3D model when it has one (off: pictures only, on this device). */
+  models3d: boolean;
   /** How much of each map (by asset id) is open ground, once a season has analysed it. */
   mapOutdoor: Record<string, number>;
   /** Each scene's Dungeondraft data state on this device (by scene id), for the Season notes (6.1). */
@@ -623,6 +625,7 @@ export class RoomClient {
       // GM's own browser mustn't take on the GM's "seasons off" for this device.
       seasonsOff: displayKey === null && loadSeasonsOff(),
       map3d: displayKey === null ? loadMap3d() : wants3d(),
+      models3d: displayKey === null ? loadModels3d() : true,
       view3d: displayKey === null ? loadMap3d() && loadView3d() : wants3d(),
       mapOutdoor: {},
       mapDataState: {},
@@ -1871,6 +1874,13 @@ export class RoomClient {
     saveMap3d(on);
     if (!on) saveView3d(false);
     this.store.set((s) => ({ map3d: on, view3d: on && s.view3d }));
+  }
+
+  /** Whether characters stand as their pose's 3D model in 3D on this device (off: pictures only). */
+  setModels3d(on: boolean): void {
+    if (this.display) return;
+    saveModels3d(on);
+    this.store.set({ models3d: on });
   }
 
   /** Shows the map in 3D or in 2D on this device (3D only where it's offered). */

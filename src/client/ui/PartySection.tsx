@@ -8,7 +8,7 @@
 // added here and picked on their card (CharacterCard.tsx), and their tokens show the pose in every room.
 
 import { useEffect, useRef, useState } from "preact/hooks";
-import { BedDouble, GalleryHorizontalEnd, ImagePlus, PersonStanding, Plus, Sunrise, Trash2, Undo2, UserRound, UserRoundCheck } from "lucide-preact";
+import { BedDouble, Box, GalleryHorizontalEnd, ImagePlus, PersonStanding, Plus, Sunrise, Trash2, Undo2, UserRound, UserRoundCheck } from "lucide-preact";
 import { MAX_POSES, MOUNT_SIZE, SCRIPT_VERSION, characterLabel, longRestGain, type Character, type CharacterPlayer, type CharacterPose, type RestKind } from "../../shared/characters";
 import { CHARACTER_DICE, PLAIN_DICE, diceClass, diceSet, type DiceSetId } from "../../shared/diceSets";
 import { classFigureOf, figureOf } from "../npcs/pcTokens";
@@ -27,6 +27,7 @@ import {
   poseNameFromFile,
   posePictureUrl,
   removeCharacterPose,
+  removePoseModel,
   renameCharacterPose,
   replacePosePicture,
   setCharacterDice,
@@ -34,6 +35,7 @@ import {
   setCharacterPicture,
   setCharacterPlayer,
   setCharacterPoseSize,
+  setPoseModel,
   undoRest,
 } from "../party";
 import { ConfirmDialog, cx, useRoom, useRoomState } from "./common";
@@ -136,8 +138,10 @@ function PoseRow(props: { c: Character; pose: CharacterPose; busy: boolean; act:
   const { c, pose, busy, act } = props;
   const [name, setName] = useState(pose.name);
   const [mount, setMount] = useState(pose.size === MOUNT_SIZE);
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<"pose" | "model" | null>(null);
   const file = useRef<HTMLInputElement>(null);
+  const modelFile = useRef<HTMLInputElement>(null);
+  const tall = pose.modelHeight ? `${pose.modelHeight.toFixed(2)} m tall` : "";
   useEffect(() => setName(pose.name), [pose.name]);
   useEffect(() => setMount(pose.size === MOUNT_SIZE), [pose.size]);
   const rename = () => {
@@ -164,7 +168,16 @@ function PoseRow(props: { c: Character; pose: CharacterPose; busy: boolean; act:
       <button class="icon-btn" disabled={busy} title="A new picture for this pose" aria-label={`New picture for the pose ${pose.name}`} onClick={() => file.current?.click()}>
         <ImagePlus size={16} />
       </button>
-      <button class="icon-btn danger" disabled={busy} title="Take this pose away" aria-label={`Take away the pose ${pose.name}`} onClick={() => setAsking(true)}>
+      <button
+        class={cx("icon-btn", pose.model && "active")}
+        disabled={busy}
+        title={pose.model ? `3D model${tall ? `, ${tall}` : ""}: choose a new one` : "A 3D model for this pose (.glb), to stand in 3D instead of the picture"}
+        aria-label={pose.model ? `New 3D model for the pose ${pose.name}` : `3D model for the pose ${pose.name}`}
+        onClick={() => modelFile.current?.click()}
+      >
+        <Box size={16} />
+      </button>
+      <button class="icon-btn danger" disabled={busy} title="Take this pose away" aria-label={`Take away the pose ${pose.name}`} onClick={() => setAsking("pose")}>
         <Trash2 size={16} />
       </button>
       <input
@@ -199,14 +212,42 @@ function PoseRow(props: { c: Character; pose: CharacterPose; busy: boolean; act:
         />
         Mount: 2 squares
       </label>
-      {asking && (
+      <input
+        ref={modelFile}
+        type="file"
+        accept=".glb,model/gltf-binary"
+        hidden
+        onChange={(e) => {
+          const f = e.currentTarget.files?.[0];
+          e.currentTarget.value = "";
+          if (f) void act(() => setPoseModel(room, c, pose, f));
+        }}
+      />
+      {pose.model && (
+        <p class="party-pose-model small muted">
+          3D model{tall ? ` · ${tall}` : ""}
+          <button class="link-btn" disabled={busy} aria-label={`Take away the 3D model of the pose ${pose.name}`} onClick={() => setAsking("model")}>
+            Remove
+          </button>
+        </p>
+      )}
+      {asking === "pose" && (
         <ConfirmDialog
           title="Take this pose away?"
-          message={`${c.name}'s pose "${pose.name}" and its picture go, in every room. If they're in it, they're back in their usual picture.`}
+          message={`${c.name}'s pose "${pose.name}" and its picture${pose.model ? " and 3D model" : ""} go, in every room. If they're in it, they're back in their usual picture.`}
           confirmLabel="Take it away"
           danger
           onConfirm={() => act(() => removeCharacterPose(room, c, pose))}
-          onClose={() => setAsking(false)}
+          onClose={() => setAsking(null)}
+        />
+      )}
+      {asking === "model" && (
+        <ConfirmDialog
+          title="Take this 3D model away?"
+          message={`In 3D, ${c.name} stands as the picture again in the pose "${pose.name}". The pose and its picture stay.`}
+          confirmLabel="Take it away"
+          onConfirm={() => act(() => removePoseModel(room, c, pose))}
+          onClose={() => setAsking(null)}
         />
       )}
     </li>
@@ -225,6 +266,7 @@ function Poses(props: { c: Character; busy: boolean; act: (fn: () => Promise<unk
       <p class="small muted">
         Pictures of {c.name} in other poses. Pick one on their card, under Pose: their tokens show it for everyone, in every room, on the flat map and in 3D. Tick Mount for one on horseback
         or another big mount: their tokens are two squares while they're in it.
+        A pose can also have a 3D model (<Box size={12} aria-hidden="true" />, a .glb file up to 2 MB and 10,000 triangles), to stand in the 3D view instead of the picture.
       </p>
       {poses.length > 0 && (
         <ul class="party-pose-list">

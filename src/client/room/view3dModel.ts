@@ -484,11 +484,45 @@ export interface Standee {
    * places them as the flat map does.
    */
   copies?: { kind: "mirror" | "blur" | "trail"; seed: number } | null;
+  /**
+   * The 3D model it stands as instead of its picture (a character in a pose that has one, on a
+   * device not set to pictures only: board.ts modelOf), by its address, which names its version.
+   * Its picture stands until the model has loaded, and stays if it can't be (view3dFigureModel.ts).
+   */
+  model?: string | null;
 }
 
 /** What a standee looks like, apart from where it is: when this changes, it's made again. */
 export function standeeLook(s: Standee): string {
-  return [s.picture?.src ?? "", s.flip, s.color, s.label, s.size, s.flat, s.flat ? s.rotation : 0, s.lifted, s.opacity.toFixed(2), !!s.tree, s.copies?.kind ?? "", s.copies?.seed ?? "", s.hp ?? ""].join("|");
+  return [
+    s.picture?.src ?? "",
+    s.flip,
+    s.color,
+    s.label,
+    s.size,
+    s.flat,
+    s.flat || s.model ? s.rotation : 0,
+    s.lifted,
+    s.opacity.toFixed(2),
+    !!s.tree,
+    s.copies?.kind ?? "",
+    s.copies?.seed ?? "",
+    s.hp ?? "",
+    s.model ?? "",
+  ].join("|");
+}
+
+/** How many squares a metre is in the 3D view: a square is 1.5 m (5 ft), as walls stand (WALL_HEIGHT). */
+export const SQUARES_PER_METRE = 1 / 1.5;
+
+/**
+ * How a model stands on a token's stand: at its real size, metres to squares, whatever size the
+ * token is (the token's size is the stand under it: a mount pose's two squares hold a horse that's
+ * already a horse's size); turned as the token is on the flat map (clockwise, seen from above; a
+ * model faces down the map, +Z, unturned).
+ */
+export function modelPlacing(rotation: number): { scale: number; turn: number } {
+  return { scale: SQUARES_PER_METRE, turn: (-rotation * Math.PI) / 180 };
 }
 
 /**

@@ -38,6 +38,8 @@ export const MAX_PICTURE_BYTES = 4 * 1024 * 1024;
 export const pictureKey = (sheetId: string) => `characters/${sheetId}`;
 /** Where the picture of one of a character's poses is kept. */
 export const poseKey = (sheetId: string, poseId: string) => `characters/${sheetId}/poses/${poseId}`;
+/** Where the 3D model of one of a character's poses is kept in R2 (shared/glb.ts). */
+export const poseModelKey = (sheetId: string, poseId: string) => `characters/${sheetId}/pose-models/${poseId}`;
 
 /** The cache key for a reading of the sheets (the address hashed, so it isn't stored in the clear). */
 async function cacheKey(source: string): Promise<Request> {

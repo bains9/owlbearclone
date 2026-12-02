@@ -1,6 +1,7 @@
 // three.js 0.143 (installed with the 3D dice, @3d-dice/dice-box-threejs, which asks for it) publishes no
-// types of its own. The 3D map (room/view3d.ts) is the only code that imports it: these are the parts
-// it uses, as three.js has them, so nothing new is installed for it.
+// types of its own. The 3D map (room/view3d.ts, and the poses' 3D models, room/view3dFigureModel.ts)
+// is the only code that imports it: these are the parts it uses, as three.js has them, so nothing new
+// is installed for it.
 
 declare module "three" {
   export class Vector3 {
@@ -20,6 +21,25 @@ declare module "three" {
     lerp(v: Vector3, alpha: number): this;
     lerpVectors(a: Vector3, b: Vector3, alpha: number): this;
     distanceTo(v: Vector3): number;
+    fromBufferAttribute(attribute: BufferAttribute, index: number): this;
+    fromArray(array: ArrayLike<number>, offset?: number): this;
+    applyMatrix4(m: Matrix4): this;
+    applyMatrix3(m: Matrix3): this;
+    cross(v: Vector3): this;
+    normalize(): this;
+  }
+
+  export class Matrix4 {
+    elements: number[];
+  }
+
+  export class Matrix3 {
+    getNormalMatrix(m: Matrix4): this;
+  }
+
+  export class Box3 {
+    min: Vector3;
+    max: Vector3;
   }
 
   export class Euler {
@@ -38,7 +58,9 @@ declare module "three" {
     setRGB(r: number, g: number, b: number): this;
     setScalar(s: number): this;
     multiplyScalar(s: number): this;
+    multiply(c: Color): this;
     copy(c: Color): this;
+    convertLinearToSRGB(): this;
   }
 
   export class Object3D {
@@ -53,6 +75,9 @@ declare module "three" {
     remove(...objects: Object3D[]): this;
     lookAt(x: number | Vector3, y?: number, z?: number): void;
     getWorldPosition(target: Vector3): Vector3;
+    matrixWorld: Matrix4;
+    updateMatrixWorld(force?: boolean): void;
+    traverse(callback: (object: Object3D) => void): void;
   }
 
   export class Group extends Object3D {}
@@ -80,17 +105,26 @@ declare module "three" {
   }
 
   export class BufferAttribute {
-    constructor(array: Float32Array, itemSize: number, normalized?: boolean);
+    constructor(array: Float32Array | Uint16Array | Uint32Array, itemSize: number, normalized?: boolean);
     needsUpdate: boolean;
     array: Float32Array;
     count: number;
+    getX(index: number): number;
+    getY(index: number): number;
+    getZ(index: number): number;
   }
 
   export class BufferGeometry {
+    attributes: Record<string, BufferAttribute | undefined>;
+    index: BufferAttribute | null;
+    boundingBox: Box3 | null;
     setAttribute(name: string, attribute: BufferAttribute): this;
     getAttribute(name: string): BufferAttribute;
+    setIndex(index: BufferAttribute | null): this;
     rotateX(angle: number): this;
     translate(x: number, y: number, z: number): this;
+    computeBoundingBox(): void;
+    computeBoundingSphere(): void;
     dispose(): void;
   }
 
@@ -103,6 +137,8 @@ declare module "three" {
   }
 
   export const FrontSide: number;
+  /** Textures' colours used as they are (as the 3D view's cards are), not converted from sRGB. */
+  export const LinearEncoding: number;
   export const DoubleSide: number;
   export const AdditiveBlending: number;
   export const RepeatWrapping: number;
@@ -175,12 +211,21 @@ declare module "three" {
 
   export class Mesh extends Object3D {
     constructor(geometry?: BufferGeometry, material?: Material);
+    readonly isMesh: true;
     geometry: BufferGeometry;
     material: Material;
   }
 
+  export class SkinnedMesh extends Mesh {
+    readonly isSkinnedMesh: true;
+    /** A corner where its skeleton holds it (three 0.143's name; applyBoneTransform since r151). */
+    boneTransform(index: number, target: Vector3): Vector3;
+  }
+
   export class Texture {
     constructor(image?: TexImageSource);
+    readonly isTexture: true;
+    encoding: number;
     image: unknown;
     needsUpdate: boolean;
     anisotropy: number;
@@ -224,6 +269,18 @@ declare module "three" {
     render(scene: Object3D, camera: Camera): void;
     dispose(): void;
     forceContextLoss(): void;
+  }
+}
+
+declare module "three/examples/jsm/loaders/GLTFLoader.js" {
+  import type { Group } from "three";
+
+  export interface GLTF {
+    scene: Group;
+  }
+
+  export class GLTFLoader {
+    parseAsync(data: ArrayBuffer | string, path: string): Promise<GLTF>;
   }
 }
 

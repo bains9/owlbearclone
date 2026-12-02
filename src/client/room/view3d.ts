@@ -50,6 +50,7 @@ import {
   frameDistance,
   initialsOf,
   shadeOf,
+  modelPlacing,
   standeeLook,
   standeeShown,
   wallMesh,
@@ -62,6 +63,7 @@ import {
   type View3dControls,
 } from "./view3dModel";
 import { objectMesh, standMesh } from "./view3dObjects";
+import { disposeFigureModel, loadFigureModel, type FigureModel } from "./view3dFigureModel";
 import { topAt, topsOf, type Tops } from "./view3dStand";
 import { dungeonObjects } from "./dungeonStamps";
 import { cliffMesh } from "./view3dCliffs";
@@ -89,8 +91,10 @@ const AIM_MS = 700;
 /** A token standing (or lying) in the 3D view. */
 interface Fig {
   group: Group;
-  /** The card, turned to face the camera (standing figures; null for flat ones). */
+  /** The card, turned to face the camera (standing figures; null for flat ones, and one standing as its pose's 3D model). */
   face: Group | null;
+  /** The address of the 3D model it stands as (view3dFigureModel.ts), or null. */
+  model: string | null;
   /** Its materials, each with its own colour before shading. */
   tints: { material: MeshBasicMaterial | MeshLambertMaterial; color: Color }[];
   geometries: BufferGeometry[];
@@ -195,6 +199,11 @@ export class View3D implements View3dControls {
   private figs = new Map<string, Fig>();
   /** Token pictures as textures, by picture (an image's address, or a disc's colour and initials). */
   private pictures = new Map<string, { tex: Texture; w: number; h: number }>();
+  /**
+   * Poses' 3D models, by address (view3dFigureModel.ts): each fetched once, standing in for the
+   * picture once it's ready; one that can't be had is never tried again here (the picture stays).
+   */
+  private models = new Map<string, FigureModel | "loading" | "failed">();
   /** Name plates' pictures, one for each name, and how many figures show it. */
   private names = new Map<string, { tex: CanvasTexture; aspect: number; rows: number; uses: number }>();
   /** The stands under figures: one disc, scaled to each. */
@@ -303,6 +312,8 @@ export class View3D implements View3dControls {
     this.clearScene();
     for (const p of this.pictures.values()) p.tex.dispose();
     this.pictures.clear();
+    for (const m of this.models.values()) if (typeof m === "object") disposeFigureModel(m);
+    this.models.clear();
     for (const n of this.names.values()) n.tex.dispose();
     this.names.clear();
     this.disc.dispose();
@@ -487,7 +498,8 @@ export class View3D implements View3dControls {
       // Under the fog (or in the dark) for a player: not there, as the fog hides it in 2D.
       if (!standeeShown(light, all)) continue;
       seen.add(s.id);
-      const look = standeeLook(s);
+      // A pose's model that's loaded since its figure was made makes it again, as the model.
+      const look = `${standeeLook(s)}|${s.model && this.readyModel(s.model) ? "model" : ""}`;
       let f = this.figs.get(s.id);
       if (f && f.look !== look) {
         this.dropFig(f);
@@ -525,7 +537,7 @@ export class View3D implements View3dControls {
 
   private makeFig(s: Standee, look: string): Fig {
     const group = new Group();
-    const fig: Fig = { group, face: null, tints: [], geometries: [], look, to: new Vector3(), shade: 1, copies: null, tag: null };
+    const fig: Fig = { group, face: null, model: null, tints: [], geometries: [], look, to: new Vector3(), shade: 1, copies: null, tag: null };
     const pic = this.pictureOf(s);
     const faded = s.opacity < 0.999;
     const tint = (material: MeshBasicMaterial | MeshLambertMaterial, color: string | number) => {
@@ -599,20 +611,37 @@ export class View3D implements View3dControls {
         return fig;
       }
     }
-    // ...and the card on it, its picture facing the camera.
+    const lift = 0.06 + (s.lifted ? FLYING_LIFT : 0);
     const { w, h } = cardSize(s.size, pic.w, pic.h);
     const geo = new PlaneGeometry(w, h);
     geo.translate(0, h / 2, 0);
     fig.geometries.push(geo);
-    const mat = new MeshBasicMaterial({ map: pic.tex, transparent: true, opacity: s.opacity, alphaTest: 0.1, side: DoubleSide });
-    tint(mat, 0xffffff);
-    const card = new Mesh(geo, mat);
-    if (s.flip) card.scale.x = -1;
-    const face = new Group();
-    face.position.y = 0.06 + (s.lifted ? FLYING_LIFT : 0);
-    face.add(card);
-    group.add(face);
-    fig.face = face;
+    const model = s.model ? this.readyModel(s.model) : null;
+    if (model) {
+      // ...and its pose's 3D model on it, at its real size whatever the token's size, turned as the
+      // token is (its shape is shared with every token standing as it, and let go with the model,
+      // not the figure).
+      const mat = new MeshLambertMaterial({ map: model.map, vertexColors: true, transparent: faded, opacity: s.opacity, alphaTest: model.alphaTest, side: DoubleSide });
+      tint(mat, 0xffffff);
+      const mesh = new Mesh(model.geometry, mat);
+      const { scale, turn } = modelPlacing(s.rotation);
+      mesh.scale.set(s.flip ? -scale : scale, scale, scale);
+      mesh.rotation.y = turn;
+      mesh.position.y = lift;
+      group.add(mesh);
+      fig.model = s.model ?? null;
+    } else {
+      // ...and the card on it, its picture facing the camera.
+      const mat = new MeshBasicMaterial({ map: pic.tex, transparent: true, opacity: s.opacity, alphaTest: 0.1, side: DoubleSide });
+      tint(mat, 0xffffff);
+      const card = new Mesh(geo, mat);
+      if (s.flip) card.scale.x = -1;
+      const face = new Group();
+      face.position.y = lift;
+      face.add(card);
+      group.add(face);
+      fig.face = face;
+    }
     if (s.copies) {
       // Its copies: the same card, faint, each turned to the camera as it is.
       const n = s.copies.kind === "mirror" ? 3 : s.copies.kind === "blur" ? 2 : AFTER_IMAGES;
@@ -624,7 +653,7 @@ export class View3D implements View3dControls {
         if (s.flip) c.scale.x = -1;
         c.renderOrder = 2;
         const f = new Group();
-        f.position.y = face.position.y;
+        f.position.y = lift;
         f.add(c);
         group.add(f);
         copies.faces.push(f);
@@ -799,6 +828,29 @@ export class View3D implements View3dControls {
     for (const t of f.tints) t.material.dispose();
   }
 
+  /**
+   * A pose's model, when it's ready to stand; null while it's being fetched (it's fetched the first
+   * time it's asked for, and its figure made again when it's ready) or when it can't be had.
+   */
+  private readyModel(url: string): FigureModel | null {
+    const had = this.models.get(url);
+    if (typeof had === "object") return had;
+    if (had) return null;
+    this.models.set(url, "loading");
+    loadFigureModel(url).then(
+      (m) => {
+        if (this.disposed || this.models.get(url) !== "loading") return disposeFigureModel(m);
+        this.models.set(url, m);
+        this.refreshStandees();
+      },
+      (err: unknown) => {
+        if (this.models.get(url) === "loading") this.models.set(url, "failed");
+        console.warn("A pose's 3D model couldn't be shown; its picture stands instead.", err);
+      },
+    );
+    return null;
+  }
+
   /** A token's picture as a texture (made once), and its size in pixels: its own picture, or a disc in its colour with its initials. */
   private pictureOf(s: Standee): { tex: Texture; w: number; h: number } {
     const img = s.picture;
@@ -845,6 +897,13 @@ export class View3D implements View3dControls {
       if (used.has(p.tex)) continue;
       p.tex.dispose();
       this.pictures.delete(key);
+    }
+    // And the 3D models (fetched again from the browser's cache if they're wanted later).
+    const standing = new Set([...this.figs.values()].map((f) => f.model));
+    for (const [url, m] of this.models) {
+      if (typeof m !== "object" || standing.has(url)) continue;
+      disposeFigureModel(m);
+      this.models.delete(url);
     }
   }
 

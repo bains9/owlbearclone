@@ -877,19 +877,29 @@ button:disabled {
   align-items: center;
   gap: 6px;
   margin: 0;
-  padding-left: 40px;
+  padding-left: 34px;
   cursor: pointer;
 }
+/* A pose's 3D model, under its row: in line with its name, not its picture. */
+.party-pose-model {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding-left: 34px;
+}
 .party-pose-picture {
-  width: 36px;
-  height: 36px;
+  /* Small enough to leave the name room beside its three buttons. */
+  width: 30px;
+  height: 30px;
   flex: none;
   object-fit: contain;
 }
 .party-pose-name {
   flex: 1;
   min-width: 0;
-  padding: 4px 8px;
+  padding: 4px 6px;
 }
 .party-place {
   flex: 1;

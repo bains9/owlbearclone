@@ -43,7 +43,7 @@ import { COMPASS_SIZE_STEP, compassesKey, drawCompass, inCompassCore, sizeBy, to
 import type { CompassLook } from "./compass";
 import { voiceLink } from "./voiceLink";
 import { distanceSquares } from "../../shared/units";
-import { nightvisionOf } from "../../shared/characters";
+import { nightvisionOf, poseOf } from "../../shared/characters";
 import { WallIndex, doorNear, isOwnSightToken, isSightToken, lightNear, moveStop, segmentsOf, toggledDoor, type Seg } from "./vision";
 import { BoardSight, FOG_CACHE_MAX, drawGlows, type SceneArea, type SightGeometry } from "./boardSight";
 import { moonlightOf, weatherHere } from "../../shared/calendar";
@@ -74,7 +74,7 @@ import { FX_LOOKS, isFxLook, isSignLook, sizeAt, spellFx, tokenSpell, zoneSpell 
 import { ZONE_LOOKS, isZoneLook, spellLookMoves, type TokenLook } from "../../shared/zones";
 import { drawZone, rgba, seedOf, zoneOf, type Zone } from "./zonefx";
 import { AFTER_IMAGE_MS, blinkFade, drawTokenLook, flyLift, tokenLookLayer, type OnToken } from "./tokenfx";
-import { cantCast, castRaise, castRounds, castingAs, payForCast, putDownCharacters } from "../party";
+import { cantCast, castRaise, castRounds, castingAs, payForCast, poseModelUrl, putDownCharacters } from "../party";
 import { partyGone, partyLanding, partyOn, sendTokens, sentGone, takeParty } from "../levels";
 import { drawFx, fxDuration, type FxPlay } from "./spellfx";
 import { foldOf } from "../ui/objectGroups";
@@ -759,6 +759,19 @@ export class Board implements BoardApi {
       }),
     );
     this.cleanup.push(room.onEph(this.onEph));
+    // A pose's 3D model given or taken away (the party read again), or this device set to pictures
+    // only: the 3D view stands the figures up again (standees3d, modelOf).
+    let party = room.state.party;
+    let models3d = room.state.models3d;
+    this.cleanup.push(
+      room.store.subscribe(() => {
+        const s = this.room.state;
+        if (s.party === party && s.models3d === models3d) return;
+        party = s.party;
+        models3d = s.models3d;
+        if (this.listeners3d.size) this.tell3d("tokens");
+      }),
+    );
 
     // Each layer's drawing timed, for the frame-rate readout (?fps, FpsMeter).
     for (const layer of this.stage.getLayers()) {
@@ -1514,9 +1527,25 @@ export class Board implements BoardApi {
         // The flat map's health bar: a character's for everyone, a monster's for the GM alone.
         hp: this.hpOf(t),
         copies: copy ? { kind: copy.fx === "mirror" ? "mirror" : copy.fx === "blur" ? "blur" : "trail", seed: seedOf(copy.id) } : null,
+        model: this.modelOf(t),
       });
     }
     return out;
+  }
+
+  /**
+   * The 3D model a character's token stands as in 3D: the model of the pose they're in, when it has
+   * one and this device isn't set to pictures only (shared/glb.ts); null otherwise. Their pose, not
+   * the picture on the token: a player's page doesn't have the room's pictures that aren't theirs
+   * (the pose's picture is the GM's), and every page has the party. Their tokens show that pose's
+   * picture anyway: the Worker puts them all in it when it's picked (worker/room.ts followCharacter).
+   */
+  private modelOf(t: TokenItem): string | null {
+    const s = this.room.state;
+    if (!s.models3d || !t.character) return null;
+    const c = s.party?.characters.find((x) => x.id === t.character);
+    const pose = c ? poseOf(c) : null;
+    return c && pose ? poseModelUrl(this.room.roomId, c, pose) : null;
   }
 
   /** The scene's walls and doors: the map file's and the Build tool's. */

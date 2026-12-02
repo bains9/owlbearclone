@@ -138,6 +138,14 @@ export interface CharacterPose {
    * while they're in it. Missing: one square, which leaves their tokens the size they are.
    */
   size?: typeof MOUNT_SIZE;
+  /**
+   * Its 3D model's version, when it has one (glb.ts): in the 3D view, their tokens in this pose
+   * stand as the model instead of the picture. The picture stays for the flat map, and in 3D on a
+   * device set to pictures only, until the model has loaded, or if it can't.
+   */
+  model?: string;
+  /** How tall the model stands, in metres (glb.ts ModelInfo.height), for their player to see it's the right size. */
+  modelHeight?: number;
 }
 
 /** The most poses a character can have. */

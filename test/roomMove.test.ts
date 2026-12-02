@@ -439,9 +439,9 @@ describe("the guide", () => {
   const tokens = GUIDE.find((s) => s.id === "tokens")!;
 
   it("leads What's new with it", () => {
-    expect(news.parts[10].title).toBe("GM: move tokens to another room (22 November 2026)");
-    expect(news.parts[10].steps.join(" ")).toContain("**Move to another room**");
-    expect(news.parts[10].notes.join(" ")).toContain("Characters' tokens stay");
+    expect(news.parts[11].title).toBe("GM: move tokens to another room (22 November 2026)");
+    expect(news.parts[11].steps.join(" ")).toContain("**Move to another room**");
+    expect(news.parts[11].notes.join(" ")).toContain("Characters' tokens stay");
   });
 
   it("says how in Tokens, and what goes and what stays", () => {
