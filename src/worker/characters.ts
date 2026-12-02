@@ -6,9 +6,10 @@
 // ask the sheets again and again. The last good answer is kept for a day after that: when the
 // sheets can't be read, pages get it with the reason, rather than an empty party. A character's
 // own token picture (one the GM chose, instead of the drawn figure) is kept in R2 under
-// characters/<sheet id>, for every room.
+// characters/<sheet id>, for every room, and the pictures of their poses under
+// characters/<sheet id>/poses/<pose id>.
 
-import { KI_KEY, MAX_KI, MAX_PRAYED, cleanCharacter, isSpellName, type Character, type CharacterPlayer, type CharactersReply } from "../shared/characters";
+import { KI_KEY, MAX_KI, MAX_PRAYED, cleanCharacter, isSpellName, type Character, type CharacterPlayer, type CharacterPose, type CharactersReply } from "../shared/characters";
 import { isId } from "../shared/sanitize";
 import { isCharacterDice } from "../shared/diceSets";
 
@@ -35,6 +36,8 @@ export const FIGURE_ICON = /^[a-z0-9-]{1,30}_[a-z0-9-]{1,40}$/;
 export const MAX_PICTURE_BYTES = 4 * 1024 * 1024;
 
 export const pictureKey = (sheetId: string) => `characters/${sheetId}`;
+/** Where the picture of one of a character's poses is kept. */
+export const poseKey = (sheetId: string, poseId: string) => `characters/${sheetId}/poses/${poseId}`;
 
 /** The cache key for a reading of the sheets (the address hashed, so it isn't stored in the clear). */
 async function cacheKey(source: string): Promise<Request> {
@@ -227,37 +230,50 @@ export interface PartyEnv {
     characterPlayers(): Promise<Record<string, CharacterPlayer[]>>;
     characterPrayed(): Promise<Record<string, Record<string, number>>>;
     characterDice(): Promise<Record<string, string>>;
+    /** Each character's poses, and the pose each is in (missing in tests that don't need them). */
+    characterPoses?(): Promise<Record<string, CharacterPose[]>>;
+    characterPose?(): Promise<Record<string, string>>;
   };
   files: Pick<R2Bucket, "head">;
 }
 
 /**
  * The party for a room's pages: the sheets' cards, each with its own picture's version if it has
- * one, and the figure the GM chose for them, who plays them, if anyone, their dice, and what
- * they've prayed for today (asked each time, so a choice shows at once without reading the sheets again).
+ * one, and the figure the GM chose for them, who plays them, if anyone, their dice, their poses and
+ * the one they're in, and what they've prayed for today (asked each time, so a choice shows at once
+ * without reading the sheets again).
  */
 export async function readParty(env: PartyEnv, cache: Cache | null, fetcher: typeof fetch = fetch, now = Date.now()): Promise<CharactersReply> {
   const source = await env.directory.charactersSource();
   if (!source) return { configured: false, characters: [], readAt: now };
   const reading = await readSheets(env, source, cache, fetcher, now);
-  const [figures, matched, players, prayed, dice] = await Promise.all([
+  const [figures, matched, players, prayed, dice, poses, pose] = await Promise.all([
     env.directory.characterFigures(),
     env.directory.characterStrMatched(),
     env.directory.characterPlayers(),
     env.directory.characterPrayed(),
     env.directory.characterDice(),
+    env.directory.characterPoses?.() ?? ({} as Record<string, CharacterPose[]>),
+    env.directory.characterPose?.() ?? ({} as Record<string, string>),
   ]);
   return {
     ...reading,
-    characters: reading.characters.map(({ figure: _f, strMatched: _m, players: _p, prayed: _r, dice: _d, ...c }) => ({
+    characters: reading.characters.map(({ figure: _f, strMatched: _m, players: _p, prayed: _r, dice: _d, poses: _ps, pose: _po, ...c }) => ({
       ...c,
       ...(figures[c.id] ? { figure: figures[c.id] } : {}),
+      ...posesOf(poses[c.id], pose[c.id]),
       ...diceOf(dice[c.id]),
       ...(matched[c.id]?.length ? { strMatched: matched[c.id] } : {}),
       ...(players[c.id]?.length ? { players: players[c.id] } : {}),
       ...dayOf(prayed[c.id]),
     })),
   };
+}
+
+/** A character's poses as the Worker keeps them, and the one they're in when it's one of them. */
+function posesOf(kept: CharacterPose[] | undefined, chosen: string | undefined): Pick<Character, "poses" | "pose"> {
+  if (!kept?.length) return {};
+  return { poses: kept, ...(chosen && kept.some((p) => p.id === chosen) ? { pose: chosen } : {}) };
 }
 
 /** A character's dice as the Worker keeps them, when they're a set a character may have. */

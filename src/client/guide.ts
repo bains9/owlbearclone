@@ -19,6 +19,17 @@ export const GUIDE: GuideSection[] = [
     "intro": "What's changed in Tabletop, newest first. The latest updates came out on 1 December 2026. If a Tabletop page shows **Update: Reload** in its top bar, click it to get the newest version.",
     "parts": [
       {
+        "title": "Poses: a character in another picture, lunging, crouching, on horseback (1 December 2026)",
+        "steps": [
+          "GM: open **Tokens & images**. Beside a character in the **Party**, click the poses button, then **Add a pose** and choose one picture or several: each becomes a pose, named after its file. Change a name in its box.",
+          "Their player, or you: on their card, click the pose under **Pose**. **Usual** puts them back in their usual picture or figure.",
+          "Their tokens on the map change to it at once, for everyone, on the flat map and in 3D, keeping their place in Initiative, the spells on them and their rings."
+        ],
+        "notes": [
+          "Poses are kept for every room, like their dice. See **Poses: pictures of a character lunging, crouching, on horseback (GM)** in **Character sheets**."
+        ]
+      },
+      {
         "title": "CRIT! and FUMBLE! across the screen (1 December 2026)",
         "steps": [
           "Roll a natural 20 to hit, both d10 showing 10, and a big red **CRIT!** slams across everyone's screen with a deep arcade boom, the name of whoever rolled it underneath.",
@@ -1802,6 +1813,21 @@ export const GUIDE: GuideSection[] = [
         ],
         "notes": [
           "A figure or picture is used in every room. Their tokens already on the map change to it too, keeping their place in Initiative and the spells on them: in a room you have open at once, in any other the next time you open it."
+        ]
+      },
+      {
+        "title": "Poses: pictures of a character lunging, crouching, on horseback (GM)",
+        "steps": [
+          "Open **Tokens & images**.",
+          "Beside a character in the **Party**, click the poses button (a row of pictures). Their poses open under them.",
+          "Click **Add a pose** and choose a picture, or several at once: each becomes a pose, named after its file (rogue-lunge.png is \"Rogue lunge\").",
+          "To rename one, click its name, type, and press Enter. The picture button beside it gives it a new picture; the bin takes it away.",
+          "To put them in a pose, their player or you click it on their card, under **Pose**. **Usual** puts them back."
+        ],
+        "notes": [
+          "Their tokens show the pose at once, for everyone, on the flat map and in 3D, as a new picture would: they keep their place in Initiative, the spells on them and their rings. It's your page that changes them, so keep the room open.",
+          "A pose is a picture of your own, like their usual picture: a full-body picture with a see-through background looks best, and one the same height as their usual picture keeps them the same size.",
+          "A character can have 12 poses. They're kept for every room, like their dice, and only their player and the GM change which one they're in."
         ]
       },
       {

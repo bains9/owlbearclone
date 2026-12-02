@@ -837,6 +837,15 @@ export class Room extends DurableObject<Env> {
   }
 
   /**
+   * Something about the party changed for every page at once (a character's pose): each page reads
+   * it again now rather than at its next minute, and the GM's page puts their tokens in it.
+   */
+  partyChanged(): void {
+    if (!this.info) return;
+    this.broadcast({ t: "party" });
+  }
+
+  /**
    * Deletes the room's files and storage. The room id comes from the caller, so a
    * retry after a failure part-way through still cleans up the files.
    */

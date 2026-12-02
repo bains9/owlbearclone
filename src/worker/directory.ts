@@ -7,7 +7,7 @@ import { openJson, sealJson } from "./seal";
 import { pack, readTables, unpack, writeRows, type Packed, type Snapshot } from "./snapshot";
 import { DurableObject } from "cloudflare:workers";
 import type { RoomSummary } from "../shared/types";
-import { MAX_PRAYED_SPELLS } from "../shared/characters";
+import { MAX_POSES, MAX_PRAYED_SPELLS, type CharacterPose } from "../shared/characters";
 import { MAX_LIBRARY, MAX_LIBRARY_BYTES, isShelf, type LibraryEntry, type Shelf } from "../shared/library";
 import { VAULT_LIMITS, noteTitle, type VaultFileInfo, type VaultIndex, type VaultSearchHit } from "../shared/vault";
 
@@ -72,7 +72,7 @@ export const PART_TABLES: Record<TablePart, { tables: string[]; blob?: (name: st
   library: { tables: ["library", "creature_stats"] },
   notes: { tables: ["vnotes", "vfiles", "vdrive"], blob: (name) => name.startsWith("vault_") },
   characters: {
-    tables: ["character_figures", "character_str_matched", "character_players", "character_prayed", "character_dice"],
+    tables: ["character_figures", "character_str_matched", "character_players", "character_prayed", "character_dice", "character_poses", "character_pose"],
     blob: (name) => name === "gm_dice",
   },
   // Only files.
@@ -109,6 +109,12 @@ export class Directory extends DurableObject<Env> {
       this.sql.exec(`CREATE TABLE IF NOT EXISTS blobs (name TEXT PRIMARY KEY, value TEXT NOT NULL, version INTEGER NOT NULL)`);
       // Each character's dice (shared/diceSets.ts): one character to a set; none kept is Classic.
       this.sql.exec(`CREATE TABLE IF NOT EXISTS character_dice (sheet_id TEXT PRIMARY KEY, dice TEXT NOT NULL UNIQUE)`);
+      // Each character's poses (shared/characters.ts): a name and its picture's version (the picture
+      // itself is in R2, characters.ts poseKey), and the pose each is in now.
+      this.sql.exec(
+        `CREATE TABLE IF NOT EXISTS character_poses (sheet_id TEXT NOT NULL, pose_id TEXT NOT NULL, name TEXT NOT NULL, version TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (sheet_id, pose_id))`,
+      );
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS character_pose (sheet_id TEXT PRIMARY KEY, pose_id TEXT NOT NULL)`);
       // The GM's own monsters and NPCs, for every room (shared/library.ts); their pictures are in R2.
       // What each kind of creature starts with, in every room (shared/tokenStats.ts).
       this.sql.exec(`CREATE TABLE IF NOT EXISTS creature_stats (id TEXT PRIMARY KEY, data TEXT NOT NULL)`);
@@ -620,6 +626,58 @@ export class Directory extends DurableObject<Env> {
     if (dice && this.sql.exec(`SELECT 1 FROM character_dice WHERE dice = ? AND sheet_id != ?`, dice, sheetId).toArray().length) return false;
     this.sql.exec(`DELETE FROM character_dice WHERE sheet_id = ?`, sheetId);
     if (dice) this.sql.exec(`INSERT INTO character_dice (sheet_id, dice) VALUES (?, ?)`, sheetId, dice);
+    return true;
+  }
+
+  /** Each character's poses, by sheet id, in the order they were added (worker/characters.ts). */
+  characterPoses(): Record<string, CharacterPose[]> {
+    const out: Record<string, CharacterPose[]> = {};
+    const rows = this.sql.exec<{ sheet_id: string; pose_id: string; name: string; version: string }>(
+      `SELECT sheet_id, pose_id, name, version FROM character_poses ORDER BY at, pose_id`,
+    );
+    for (const r of rows) (out[r.sheet_id] ??= []).push({ id: r.pose_id, name: r.name, picture: r.version });
+    return out;
+  }
+
+  /** The pose each character is in now, by sheet id; a character in their usual picture is missing. */
+  characterPose(): Record<string, string> {
+    const rows = this.sql.exec<{ sheet_id: string; pose_id: string }>(`SELECT sheet_id, pose_id FROM character_pose`).toArray();
+    return Object.fromEntries(rows.map((r) => [r.sheet_id, r.pose_id]));
+  }
+
+  /**
+   * Adds one of a character's poses, or gives one they have a new picture (its picture is already in
+   * R2). False, and nothing changed, when it's a new one and they have MAX_POSES already.
+   */
+  putCharacterPose(sheetId: string, poseId: string, name: string, version: string, at: number): boolean {
+    if (this.sql.exec(`SELECT 1 FROM character_poses WHERE sheet_id = ? AND pose_id = ?`, sheetId, poseId).toArray().length) {
+      this.sql.exec(`UPDATE character_poses SET name = ?, version = ? WHERE sheet_id = ? AND pose_id = ?`, name, version, sheetId, poseId);
+      return true;
+    }
+    const n = this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM character_poses WHERE sheet_id = ?`, sheetId).one().n;
+    if (n >= MAX_POSES) return false;
+    this.sql.exec(`INSERT INTO character_poses (sheet_id, pose_id, name, version, at) VALUES (?, ?, ?, ?, ?)`, sheetId, poseId, name, version, at);
+    return true;
+  }
+
+  /** Renames one of a character's poses. False when they haven't got it. */
+  renameCharacterPose(sheetId: string, poseId: string, name: string): boolean {
+    if (!this.sql.exec(`SELECT 1 FROM character_poses WHERE sheet_id = ? AND pose_id = ?`, sheetId, poseId).toArray().length) return false;
+    this.sql.exec(`UPDATE character_poses SET name = ? WHERE sheet_id = ? AND pose_id = ?`, name, sheetId, poseId);
+    return true;
+  }
+
+  /** Takes one of a character's poses away; if they were in it, they're back in their usual picture. */
+  removeCharacterPose(sheetId: string, poseId: string): void {
+    this.sql.exec(`DELETE FROM character_poses WHERE sheet_id = ? AND pose_id = ?`, sheetId, poseId);
+    this.sql.exec(`DELETE FROM character_pose WHERE sheet_id = ? AND pose_id = ?`, sheetId, poseId);
+  }
+
+  /** Puts a character in one of their poses, for every room; null puts them back in their usual picture. False when it isn't one of theirs. */
+  setCharacterPose(sheetId: string, poseId: string | null): boolean {
+    if (poseId && !this.sql.exec(`SELECT 1 FROM character_poses WHERE sheet_id = ? AND pose_id = ?`, sheetId, poseId).toArray().length) return false;
+    this.sql.exec(`DELETE FROM character_pose WHERE sheet_id = ?`, sheetId);
+    if (poseId) this.sql.exec(`INSERT INTO character_pose (sheet_id, pose_id) VALUES (?, ?)`, sheetId, poseId);
     return true;
   }
 

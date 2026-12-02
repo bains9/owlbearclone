@@ -84,6 +84,16 @@ export interface Character {
   /** The figure the GM chose for them (an icon of PC_FIGURE_CHOICES), when it isn't their class's. */
   figure?: string;
   /**
+   * Pictures of them in other poses (lunging, crouching, on horseback...), the GM's own, kept by
+   * the Worker for every room in the order they were added (missing when there are none).
+   */
+  poses?: CharacterPose[];
+  /**
+   * The pose they're in now (the id of one of `poses`), chosen by their player or the GM: their
+   * tokens show its picture. Missing: their usual picture, or their figure.
+   */
+  pose?: string;
+  /**
    * Their dice (shared/diceSets.ts), chosen by their player or the GM (kept by the Worker, for every
    * room; no two characters share a set): Classic when missing.
    */
@@ -112,6 +122,34 @@ export interface Character {
   ki?: CharacterKi;
   /** The ki they have left today, when some has been used (kept by the Worker, like prayers): full when missing. */
   kiLeft?: number;
+}
+
+/** One of a character's poses: a picture of the GM's own, with a name to pick it by. */
+export interface CharacterPose {
+  /** Eight letters and digits, made when the GM adds it. */
+  id: string;
+  /** "Lunge", "Crouch", "On horseback". */
+  name: string;
+  /** Its picture's version, so pages fetch the new one when the GM replaces it. */
+  picture: string;
+}
+
+/** The most poses a character can have. */
+export const MAX_POSES = 12;
+/** A pose's id, as R2 keys and addresses use it. */
+export const POSE_ID = /^[A-Za-z0-9]{8}$/;
+
+/** The pose a character is in now: the one of their poses `pose` names, or null (their usual picture or figure). */
+export function poseOf(c: Pick<Character, "poses" | "pose">): CharacterPose | null {
+  return (c.pose && c.poses?.find((p) => p.id === c.pose)) || null;
+}
+
+/** A pose's name as the GM types it: trimmed, one line, 1 to 40 characters; null when it isn't one. */
+export function cleanPoseName(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  // eslint-disable-next-line no-control-regex
+  const name = v.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40).trim();
+  return name || null;
 }
 
 export interface CharacterKi {

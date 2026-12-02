@@ -9,8 +9,8 @@ import { randomId } from "../shared/ids";
 import { GM_OWNER, LIMITS, cleanText, isId } from "../shared/sanitize";
 import type { Asset, Role } from "../shared/types";
 import { clearCookie, isGm, passwordMatches, sessionCookie, signWith, verifyWith } from "./auth";
-import { FIGURE_ICON, MAX_PICTURE_BYTES, castOnSheet, forgetParty, healOnSheet, isWeaponName, keepHp, longRestBackOnSheet, longRestOnSheet, pictureKey, playsCharacter, prayedChange, readParty, restOnSheet, sheetsAddressOk, spendOnSheet } from "./characters";
-import { MAX_HEAL, MAX_SPEND, characterLabel, magicRestDice, restGain } from "../shared/characters";
+import { FIGURE_ICON, MAX_PICTURE_BYTES, castOnSheet, forgetParty, healOnSheet, isWeaponName, keepHp, longRestBackOnSheet, longRestOnSheet, pictureKey, playsCharacter, poseKey, prayedChange, readParty, restOnSheet, sheetsAddressOk, spendOnSheet } from "./characters";
+import { MAX_HEAL, MAX_POSES, MAX_SPEND, POSE_ID, characterLabel, cleanPoseName, magicRestDice, restGain } from "../shared/characters";
 import { GM_DICE, PLAIN_DICE, isCharacterDice, isDiceSet, isGmDice } from "../shared/diceSets";
 import { rollDice, secureRng } from "../shared/dice";
 import { castList, highestLevel } from "../shared/spellfx";
@@ -526,6 +526,98 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
       return json({ ok: true });
     }
     return fail(405, "Method not allowed.");
+  }
+
+  // A character's poses (shared/characters.ts): pictures of the GM's own, kept for every room.
+  const posesMatch = pathname.match(/^\/api\/characters\/([A-Za-z0-9_-]{20,80})\/poses(?:\/([A-Za-z0-9]{8}))?$/);
+  if (posesMatch) {
+    const [, sheetId, poseId] = posesMatch;
+    const directory = env.DIRECTORY.getByName("main");
+    const roomId = url.searchParams.get("room") ?? "";
+    const known = async () => new RegExp(`^${ROOM_ID}$`).test(roomId) && (await directory.listRooms()).some((r) => r.id === roomId);
+    // Pages in the room the GM is in read the party again now, for the pose buttons on cards.
+    const tell = async () => {
+      await forgetParty({ directory }, caches.default);
+      if (await known()) await env.ROOMS.getByName(roomId).partyChanged().catch(() => undefined);
+    };
+    if (method === "GET" && poseId) {
+      // For anyone at one of the GM's tables: the room's id is the pass, as for their picture.
+      if (!(await known())) return fail(404, "Not found.");
+      const obj = await env.FILES.get(poseKey(sheetId, poseId));
+      if (!obj) return fail(404, "No picture.");
+      return new Response(obj.body, {
+        headers: {
+          "Content-Type": obj.httpMetadata?.contentType ?? "application/octet-stream",
+          "Cache-Control": "private, max-age=60",
+          ETag: obj.httpEtag,
+          "X-Content-Type-Options": "nosniff",
+          "Content-Security-Policy": "default-src 'none'; sandbox",
+          "Strict-Transport-Security": HSTS,
+        },
+      });
+    }
+    if (!(await isGm(request, env))) return fail(401, "Sign in as the GM first.");
+    // A new pose (POST, its name in ?name=), or a new picture for one (PUT with a picture): the picture is the body.
+    if ((method === "POST" && !poseId) || (method === "PUT" && poseId && !(request.headers.get("Content-Type") ?? "").startsWith("application/json"))) {
+      const id = poseId ?? randomId(8);
+      const had = (await directory.characterPoses())[sheetId] ?? [];
+      const old = had.find((p) => p.id === id);
+      if (poseId && !old) return fail(404, "They haven't got that pose.");
+      if (!old && had.length >= MAX_POSES) return fail(409, `A character can have ${MAX_POSES} poses at most.`);
+      const name = old?.name ?? cleanPoseName(url.searchParams.get("name"));
+      if (!name) return fail(400, "Give the pose a name.");
+      const declared = Number(request.headers.get("Content-Length") ?? "0");
+      if (declared > MAX_PICTURE_BYTES) return fail(413, `Pictures must be under ${MAX_PICTURE_BYTES / 1024 / 1024} MB.`);
+      const body = await request.arrayBuffer();
+      if (body.byteLength === 0) return fail(400, "The picture was empty.");
+      if (body.byteLength > MAX_PICTURE_BYTES) return fail(413, `Pictures must be under ${MAX_PICTURE_BYTES / 1024 / 1024} MB.`);
+      const type = uploadType("token", new Uint8Array(body, 0, Math.min(64, body.byteLength)));
+      if ("refusal" in type) return fail(415, type.refusal);
+      const put = await env.FILES.put(poseKey(sheetId, id), body, { httpMetadata: { contentType: type.mime } });
+      const version = (put?.httpEtag ?? randomId(12)).replace(/"/g, "").slice(0, 40);
+      if (!(await directory.putCharacterPose(sheetId, id, name, version, Date.now()))) {
+        await env.FILES.delete(poseKey(sheetId, id));
+        return fail(409, `A character can have ${MAX_POSES} poses at most.`);
+      }
+      await tell();
+      return json({ ok: true, id, poses: (await directory.characterPoses())[sheetId] ?? [] });
+    }
+    if (method === "PUT" && poseId) {
+      const body = await readJson(request);
+      const name = cleanPoseName(body?.name);
+      if (!name) return fail(400, "Give the pose a name.");
+      if (!(await directory.renameCharacterPose(sheetId, poseId, name))) return fail(404, "They haven't got that pose.");
+      await tell();
+      return json({ ok: true, poses: (await directory.characterPoses())[sheetId] ?? [] });
+    }
+    if (method === "DELETE" && poseId) {
+      await directory.removeCharacterPose(sheetId, poseId);
+      await env.FILES.delete(poseKey(sheetId, poseId));
+      await tell();
+      return json({ ok: true, poses: (await directory.characterPoses())[sheetId] ?? [] });
+    }
+    return fail(405, "Method not allowed.");
+  }
+  // The pose a character is in, for every room: their player or the GM chooses (null: their usual picture).
+  const poseMatch = pathname.match(/^\/api\/characters\/([A-Za-z0-9_-]{20,80})\/pose$/);
+  if (poseMatch) {
+    if (method !== "PUT") return fail(405, "Method not allowed.");
+    const sheetId = poseMatch[1];
+    const directory = env.DIRECTORY.getByName("main");
+    const roomId = url.searchParams.get("room") ?? "";
+    const known = new RegExp(`^${ROOM_ID}$`).test(roomId) && (await directory.listRooms()).some((r) => r.id === roomId);
+    if (!known) return fail(404, "Not found.");
+    const gm = await isGm(request, env);
+    if (!gm && !(await playsCharacter(directory, sheetId, request.headers.get("X-Tabletop-User")))) {
+      return fail(403, "Only their player or the GM chooses a character's pose.");
+    }
+    const body = await readJson(request);
+    const pose = body?.pose ?? null;
+    if (pose !== null && (typeof pose !== "string" || !POSE_ID.test(pose))) return fail(400, "That isn't one of their poses.");
+    if (!(await directory.setCharacterPose(sheetId, pose))) return fail(404, "They haven't got that pose.");
+    // Every page in this room reads the party again now; the GM's page puts their tokens in the pose.
+    await env.ROOMS.getByName(roomId).partyChanged().catch(() => undefined);
+    return json({ ok: true, pose });
   }
 
   // Anything that isn't shaped like one of our room ids is turned away here,

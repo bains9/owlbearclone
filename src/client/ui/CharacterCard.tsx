@@ -39,7 +39,7 @@ import {
 } from "../../shared/characters";
 import { castList, highestLevel, type CastSpell } from "../../shared/spellfx";
 import type { ChatMessage } from "../../shared/types";
-import { castAs, castFromCard, castLevel, castingCost, kiLeft, mayPray, newPrayerDay, partyRest, setCharacterStrMatched, setKi, setPrayed, spendKi, takeCombatRest } from "../party";
+import { castAs, castFromCard, castLevel, castingCost, kiLeft, mayChoosePose, mayPray, newPrayerDay, partyRest, setCharacterPose, setCharacterStrMatched, setKi, setPrayed, spendKi, takeCombatRest } from "../party";
 import { NARROW, cx, useRoom, useRoomState } from "./common";
 
 const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
@@ -318,6 +318,42 @@ export function useCardFolded(): [boolean, (folded: boolean) => void] {
   return [folded, choose];
 }
 
+/**
+ * The pose a character is in (their poses: pictures the GM gave them in the Party list), for their
+ * player or the GM to change: Usual, or one of them. Their tokens show it, on every page.
+ */
+function PosePick(props: { c: Character }) {
+  const room = useRoom();
+  const { c } = props;
+  const [busy, setBusy] = useState(false);
+  const pick = (pose: string | null) => {
+    if (busy || (c.pose ?? null) === pose) return;
+    setBusy(true);
+    setCharacterPose(room, c, pose)
+      .catch((err: Error) => room.toast(err.message, "error"))
+      .finally(() => setBusy(false));
+  };
+  const options: [string | null, string][] = [[null, "Usual"], ...(c.poses ?? []).map((p): [string, string] => [p.id, p.name])];
+  return (
+    <div class="card-twice card-pose" role="group" aria-label={`${c.name}'s pose`}>
+      <span class="small muted">Pose</span>
+      {options.map(([id, name]) => (
+        <button
+          key={id ?? ""}
+          type="button"
+          class={cx("twice-pick", (c.pose ?? null) === id && "on")}
+          aria-pressed={(c.pose ?? null) === id}
+          disabled={busy}
+          title={id ? `${name}: their tokens show this picture, for everyone` : "Their usual picture"}
+          onClick={() => pick(id)}
+        >
+          {name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function CharacterCard(props: { c: Character; tokenId?: string | null }) {
   const room = useRoom();
   const messages = useRoomState((s) => s.messages);
@@ -470,6 +506,7 @@ export function CharacterCard(props: { c: Character; tokenId?: string | null }) 
           Sneak attack
         </label>
       )}
+      {!folded && (c.poses?.length ?? 0) > 0 && mayChoosePose(room, c) && <PosePick c={c} />}
       {!folded && ways.length > 0 && <TwicePick keep={twice} onChange={(keep) => setTwiceFor(keep ? { id: c.id, keep } : null)} />}
       {!folded && ways.length > 0 && (
         <ul class="character-attacks">

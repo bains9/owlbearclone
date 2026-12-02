@@ -3,16 +3,19 @@
 // a character's figure (their class's, or any other), or give them a picture of their own instead,
 // for every room. Who plays whom is picked here too, by the player (I play them) or the GM, for
 // every room: per-player sight sees through it. So are a character's dice (shared/diceSets.ts),
-// by their player or the GM: their rolls come in them.
+// by their player or the GM: their rolls come in them. The GM gives a character poses here too:
+// pictures of them lunging, crouching, on horseback..., which their player or the GM picks on their
+// card (CharacterCard.tsx), and their tokens show.
 
 import { useEffect, useRef, useState } from "preact/hooks";
-import { BedDouble, ImagePlus, PersonStanding, Sunrise, Undo2, UserRound, UserRoundCheck } from "lucide-preact";
-import { SCRIPT_VERSION, characterLabel, longRestGain, type Character, type CharacterPlayer, type RestKind } from "../../shared/characters";
+import { BedDouble, GalleryHorizontalEnd, ImagePlus, PersonStanding, Plus, Sunrise, Trash2, Undo2, UserRound, UserRoundCheck } from "lucide-preact";
+import { MAX_POSES, SCRIPT_VERSION, characterLabel, longRestGain, type Character, type CharacterPlayer, type CharacterPose, type RestKind } from "../../shared/characters";
 import { CHARACTER_DICE, PLAIN_DICE, diceClass, diceSet, type DiceSetId } from "../../shared/diceSets";
 import { classFigureOf, figureOf } from "../npcs/pcTokens";
 import { PC_FIGURE_CHOICES } from "../npcs/table";
 import {
   REST_UNDO_MS,
+  addCharacterPose,
   characterPictureUrl,
   clearCharacterPicture,
   drawCharacter,
@@ -20,13 +23,18 @@ import {
   newPartyDay,
   partyRest,
   placeCharacter,
+  poseNameFromFile,
+  posePictureUrl,
+  removeCharacterPose,
+  renameCharacterPose,
+  replacePosePicture,
   setCharacterDice,
   setCharacterFigure,
   setCharacterPicture,
   setCharacterPlayer,
   undoRest,
 } from "../party";
-import { cx, useRoom, useRoomState } from "./common";
+import { ConfirmDialog, cx, useRoom, useRoomState } from "./common";
 
 /** A character's token, small: their picture, or their figure drawn. */
 function Preview(props: { c: Character }) {
@@ -120,10 +128,112 @@ function DicePick(props: { c: Character; busy: boolean; act: (fn: () => Promise<
   );
 }
 
+/** GM: one of a character's poses in their row's list: its picture, its name to change, a new picture, and taking it away. */
+function PoseRow(props: { c: Character; pose: CharacterPose; busy: boolean; act: (fn: () => Promise<unknown>) => Promise<void> }) {
+  const room = useRoom();
+  const { c, pose, busy, act } = props;
+  const [name, setName] = useState(pose.name);
+  const [asking, setAsking] = useState(false);
+  const file = useRef<HTMLInputElement>(null);
+  useEffect(() => setName(pose.name), [pose.name]);
+  const rename = () => {
+    const next = name.trim();
+    if (!next || next === pose.name) return setName(pose.name);
+    void act(() => renameCharacterPose(room, c, pose, next));
+  };
+  return (
+    <li class="party-pose">
+      <img class="party-pose-picture" src={posePictureUrl(room.roomId, c, pose)} alt="" />
+      <input
+        class="party-pose-name"
+        value={name}
+        maxLength={40}
+        aria-label={`Name of ${c.name}'s pose`}
+        disabled={busy}
+        onInput={(e) => setName(e.currentTarget.value)}
+        onBlur={rename}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+          if (e.key === "Escape") setName(pose.name);
+        }}
+      />
+      <button class="icon-btn" disabled={busy} title="A new picture for this pose" aria-label={`New picture for the pose ${pose.name}`} onClick={() => file.current?.click()}>
+        <ImagePlus size={16} />
+      </button>
+      <button class="icon-btn danger" disabled={busy} title="Take this pose away" aria-label={`Take away the pose ${pose.name}`} onClick={() => setAsking(true)}>
+        <Trash2 size={16} />
+      </button>
+      <input
+        ref={file}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={(e) => {
+          const f = e.currentTarget.files?.[0];
+          e.currentTarget.value = "";
+          if (f) void act(() => replacePosePicture(room, c, pose, f));
+        }}
+      />
+      {asking && (
+        <ConfirmDialog
+          title="Take this pose away?"
+          message={`${c.name}'s pose "${pose.name}" and its picture go, in every room. If they're in it, they're back in their usual picture.`}
+          confirmLabel="Take it away"
+          danger
+          onConfirm={() => act(() => removeCharacterPose(room, c, pose))}
+          onClose={() => setAsking(false)}
+        />
+      )}
+    </li>
+  );
+}
+
+/** GM: a character's poses, under their row: each to name, change or take away, and Add a pose (one picture or several). */
+function Poses(props: { c: Character; busy: boolean; act: (fn: () => Promise<unknown>) => Promise<void> }) {
+  const room = useRoom();
+  const { c, busy, act } = props;
+  const file = useRef<HTMLInputElement>(null);
+  const poses = c.poses ?? [];
+  const left = MAX_POSES - poses.length;
+  return (
+    <div class="party-poses">
+      <p class="small muted">
+        Pictures of {c.name} in other poses. Their player or you pick one on their card, and their tokens show it, on the flat map and in 3D.
+      </p>
+      {poses.length > 0 && (
+        <ul class="party-pose-list">
+          {poses.map((p) => (
+            <PoseRow key={p.id} c={c} pose={p} busy={busy} act={act} />
+          ))}
+        </ul>
+      )}
+      <button class="btn btn-sm" disabled={busy || left <= 0} title={left > 0 ? "One picture or several: each is a pose, named after its file" : `${MAX_POSES} poses at most`} onClick={() => file.current?.click()}>
+        <Plus size={14} /> Add a pose
+      </button>
+      <input
+        ref={file}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={(e) => {
+          const files = [...(e.currentTarget.files ?? [])].slice(0, Math.max(0, left));
+          e.currentTarget.value = "";
+          if (files.length)
+            void act(async () => {
+              for (const f of files) await addCharacterPose(room, c, f, poseNameFromFile(f.name));
+            });
+        }}
+      />
+    </div>
+  );
+}
+
 function PartyRow(props: { c: Character; gm: boolean }) {
   const room = useRoom();
   const { c, gm } = props;
   const [busy, setBusy] = useState(false);
+  const [posing, setPosing] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const act = async (fn: () => Promise<unknown>) => {
     if (busy) return;
@@ -201,6 +311,16 @@ function PartyRow(props: { c: Character; gm: boolean }) {
               <Undo2 size={16} />
             </button>
           )}
+          <button
+            class={cx("icon-btn", posing && "active")}
+            disabled={busy}
+            aria-expanded={posing}
+            title={c.poses?.length ? `Their poses (${c.poses.length}): pictures of them lunging, crouching, on horseback...` : "Poses: pictures of them lunging, crouching, on horseback..."}
+            aria-label={`Poses for ${c.name}`}
+            onClick={() => setPosing(!posing)}
+          >
+            <GalleryHorizontalEnd size={16} />
+          </button>
           <input
             ref={file}
             type="file"
@@ -214,6 +334,7 @@ function PartyRow(props: { c: Character; gm: boolean }) {
           />
         </span>
       )}
+      {gm && posing && <Poses c={c} busy={busy} act={act} />}
     </li>
   );
 }

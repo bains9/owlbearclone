@@ -843,8 +843,39 @@ button:disabled {
 }
 .party-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+}
+/* The GM's poses for a character, under their row (PartySection.tsx Poses). */
+.party-poses {
+  flex-basis: 100%;
+  margin: 2px 0 8px 60px;
+}
+.party-poses p {
+  margin: 0 0 6px;
+}
+.party-pose-list {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+}
+.party-pose {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+}
+.party-pose-picture {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  object-fit: contain;
+}
+.party-pose-name {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
 }
 .party-place {
   flex: 1;
@@ -1281,6 +1312,10 @@ button:disabled {
   align-items: center;
   gap: 6px;
   margin-top: 8px;
+}
+/* A character's poses on their card: as many as they have, so they wrap. */
+.card-pose {
+  flex-wrap: wrap;
 }
 .twice-pick {
   flex: none;

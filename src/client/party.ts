@@ -4,7 +4,7 @@
 // them, then reused by that person (a player sees only their own uploads, so each uploads their own).
 // A new picture reaches their tokens already on the map as well, on the GM's page (followPictures).
 
-import { KI_KEY, MAX_PRAYED, castCost, characterLabel, prayedKey, prayedOnSheet, type Character, type CharacterPlayer, type KiAbility, type RestKind } from "../shared/characters";
+import { KI_KEY, MAX_PRAYED, castCost, characterLabel, poseOf, prayedKey, prayedOnSheet, type Character, type CharacterPlayer, type CharacterPose, type KiAbility, type RestKind } from "../shared/characters";
 import { castList, highestLevel, roundsAt, type CastSpell } from "../shared/spellfx";
 import { isCharacterDice, type DiceSetId } from "../shared/diceSets";
 import type { Point } from "../shared/geometry";
@@ -16,7 +16,7 @@ import { classesOf, figureOf, raceOf } from "./npcs/pcTokens";
 import { NPCS_LOAD_FAILED, loadNpcs } from "./npcs/place";
 import type { RoomClient } from "./room/client";
 
-type Drawn = Pick<Character, "id" | "name" | "picture" | "race" | "culture" | "cls" | "subclass" | "cls2" | "subclass2" | "figure">;
+type Drawn = Pick<Character, "id" | "name" | "picture" | "race" | "culture" | "cls" | "subclass" | "cls2" | "subclass2" | "figure" | "poses" | "pose">;
 
 /**
  * The name a character's token picture is uploaded under: per picture, and for a figure, per what
@@ -26,6 +26,9 @@ type Drawn = Pick<Character, "id" | "name" | "picture" | "race" | "culture" | "c
  */
 export function characterAssetName(c: Drawn): string {
   const who = c.name.slice(0, 40);
+  // In a pose: that pose's picture, per pose and per version of it.
+  const pose = poseOf(c);
+  if (pose) return `${who} · pose ${pose.id} ${pose.picture.slice(0, 8)}`;
   if (c.picture) return `${who} · picture ${c.picture.slice(0, 8)}`;
   // FNV-1a, 32 bits, written short.
   let h = 0x811c9dc5;
@@ -38,6 +41,11 @@ export function characterAssetName(c: Drawn): string {
 /** Where the picture the GM chose for a character is, for this room's pages. */
 export function characterPictureUrl(roomId: string, c: Pick<Character, "id" | "picture">): string {
   return `/api/characters/${encodeURIComponent(c.id)}/picture?room=${encodeURIComponent(roomId)}&v=${encodeURIComponent(c.picture ?? "")}`;
+}
+
+/** Where the picture of one of a character's poses is, for this room's pages. */
+export function posePictureUrl(roomId: string, c: Pick<Character, "id">, pose: CharacterPose): string {
+  return `/api/characters/${encodeURIComponent(c.id)}/poses/${encodeURIComponent(pose.id)}?room=${encodeURIComponent(roomId)}&v=${encodeURIComponent(pose.picture)}`;
 }
 
 /** Draws a character's figure token onto a canvas `px` across (for the list's previews, and to upload). */
@@ -61,7 +69,8 @@ async function figureFile(c: Character): Promise<File> {
 }
 
 async function pictureFile(roomId: string, c: Character): Promise<File> {
-  const res = await fetch(characterPictureUrl(roomId, c), { credentials: "same-origin" });
+  const pose = poseOf(c);
+  const res = await fetch(pose ? posePictureUrl(roomId, c, pose) : characterPictureUrl(roomId, c), { credentials: "same-origin" });
   if (!res.ok) throw new Error("Their picture couldn't be fetched.");
   const blob = await res.blob();
   const ext = blob.type.split("/")[1] ?? "png";
@@ -83,7 +92,7 @@ function characterAsset(room: RoomClient, c: Character): Promise<string | null> 
   if (!job) {
     job = (async () => {
       try {
-        const file = c.picture ? await pictureFile(room.roomId, c) : await figureFile(c);
+        const file = poseOf(c) || c.picture ? await pictureFile(room.roomId, c) : await figureFile(c);
         const [asset] = await room.upload([file], "token");
         return asset?.id ?? null;
       } catch (err) {
@@ -802,6 +811,96 @@ async function castOnSheetFor(room: RoomClient, c: Character, spell: string): Pr
 }
 
 /** GM: back to their figure. */
+/** The error a pose request answered with, or a plain one. */
+async function poseError(res: Response, what: string): Promise<Error> {
+  const data = (await res.json().catch(() => ({}))) as { error?: string };
+  return new Error(data.error ?? `${what} (${res.status}).`);
+}
+
+/** A pose's name from its picture's file name: "rogue-lunge.png" is "Rogue lunge". */
+export function poseNameFromFile(fileName: string): string {
+  const words = fileName.replace(/\.[A-Za-z0-9]{1,5}$/, "").replace(/[-_.]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 40).trim();
+  return words ? words[0].toUpperCase() + words.slice(1) : "Pose";
+}
+
+/** GM: adds a pose for a character, a picture of the GM's own, for every room. */
+export async function addCharacterPose(room: RoomClient, c: Character, file: File, name: string): Promise<void> {
+  const { blob } = await prepareImage(file, "token");
+  const res = await fetch(`/api/characters/${encodeURIComponent(c.id)}/poses?room=${encodeURIComponent(room.roomId)}&name=${encodeURIComponent(name)}`, {
+    method: "POST",
+    headers: { "Content-Type": blob.type || "application/octet-stream" },
+    body: blob,
+    credentials: "same-origin",
+  });
+  if (!res.ok) throw await poseError(res, "The pose couldn't be added");
+  await room.refreshParty();
+}
+
+/** GM: a new picture for one of a character's poses (their tokens in it take it too: followPictures). */
+export async function replacePosePicture(room: RoomClient, c: Character, pose: CharacterPose, file: File): Promise<void> {
+  const { blob } = await prepareImage(file, "token");
+  const res = await fetch(`/api/characters/${encodeURIComponent(c.id)}/poses/${encodeURIComponent(pose.id)}?room=${encodeURIComponent(room.roomId)}`, {
+    method: "PUT",
+    headers: { "Content-Type": blob.type || "application/octet-stream" },
+    body: blob,
+    credentials: "same-origin",
+  });
+  if (!res.ok) throw await poseError(res, "The picture couldn't be saved");
+  await room.refreshParty();
+}
+
+/** GM: renames one of a character's poses. */
+export async function renameCharacterPose(room: RoomClient, c: Character, pose: CharacterPose, name: string): Promise<void> {
+  const res = await fetch(`/api/characters/${encodeURIComponent(c.id)}/poses/${encodeURIComponent(pose.id)}?room=${encodeURIComponent(room.roomId)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+    credentials: "same-origin",
+  });
+  if (!res.ok) throw await poseError(res, "The pose couldn't be renamed");
+  await room.refreshParty();
+}
+
+/** GM: takes one of a character's poses away; if they're in it, they're back in their usual picture. */
+export async function removeCharacterPose(room: RoomClient, c: Character, pose: CharacterPose): Promise<void> {
+  const res = await fetch(`/api/characters/${encodeURIComponent(c.id)}/poses/${encodeURIComponent(pose.id)}?room=${encodeURIComponent(room.roomId)}`, {
+    method: "DELETE",
+    credentials: "same-origin",
+  });
+  if (!res.ok) throw await poseError(res, "The pose couldn't be taken away");
+  await room.refreshParty();
+}
+
+/**
+ * Puts a character in one of their poses (null: their usual picture), for every room: by their
+ * player or the GM. This page shows it on their card at once; every page in the room reads the party
+ * again (the Worker tells them), and the GM's page puts their tokens in it (followPictures).
+ */
+export async function setCharacterPose(room: RoomClient, c: Character, pose: string | null): Promise<void> {
+  const res = await fetch(`/api/characters/${encodeURIComponent(c.id)}/pose?room=${encodeURIComponent(room.roomId)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", "X-Tabletop-User": room.profileInfo.uid },
+    body: JSON.stringify({ pose }),
+    credentials: "same-origin",
+  });
+  if (!res.ok) throw await poseError(res, "Their pose couldn't be changed");
+  const party = room.state.party;
+  if (party) {
+    const inPose = (x: Character): Character => {
+      if (x.id !== c.id) return x;
+      const { pose: _was, ...rest } = x;
+      return pose ? { ...rest, pose } : rest;
+    };
+    room.store.set({ party: { ...party, characters: party.characters.map(inPose) } });
+  }
+  await room.refreshParty();
+}
+
+/** Whether this page chooses a character's pose: the GM's, or a browser playing them. */
+export function mayChoosePose(room: RoomClient, c: Character): boolean {
+  return room.isGm || !!c.players?.some((p) => p.userId === room.state.me?.userId);
+}
+
 export async function clearCharacterPicture(room: RoomClient, c: Character): Promise<void> {
   const res = await fetch(`/api/characters/${encodeURIComponent(c.id)}/picture`, { method: "DELETE", credentials: "same-origin" });
   if (!res.ok) throw new Error(`The picture couldn't be removed (${res.status}).`);
