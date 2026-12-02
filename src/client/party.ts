@@ -823,12 +823,12 @@ export function poseNameFromFile(fileName: string): string {
   return words ? words[0].toUpperCase() + words.slice(1) : "Pose";
 }
 
-/** GM: adds a pose for a character, a picture of the GM's own, for every room. */
+/** Their player (or the GM): adds a pose for a character, a picture of their own, for every room. */
 export async function addCharacterPose(room: RoomClient, c: Character, file: File, name: string): Promise<void> {
   const { blob } = await prepareImage(file, "token");
   const res = await fetch(`/api/characters/${encodeURIComponent(c.id)}/poses?room=${encodeURIComponent(room.roomId)}&name=${encodeURIComponent(name)}`, {
     method: "POST",
-    headers: { "Content-Type": blob.type || "application/octet-stream" },
+    headers: { "Content-Type": blob.type || "application/octet-stream", "X-Tabletop-User": room.profileInfo.uid },
     body: blob,
     credentials: "same-origin",
   });
@@ -836,12 +836,12 @@ export async function addCharacterPose(room: RoomClient, c: Character, file: Fil
   await room.refreshParty();
 }
 
-/** GM: a new picture for one of a character's poses (their tokens in it take it too: followPictures). */
+/** Their player (or the GM): a new picture for one of a character's poses (their tokens in it take it too: followPictures). */
 export async function replacePosePicture(room: RoomClient, c: Character, pose: CharacterPose, file: File): Promise<void> {
   const { blob } = await prepareImage(file, "token");
   const res = await fetch(`/api/characters/${encodeURIComponent(c.id)}/poses/${encodeURIComponent(pose.id)}?room=${encodeURIComponent(room.roomId)}`, {
     method: "PUT",
-    headers: { "Content-Type": blob.type || "application/octet-stream" },
+    headers: { "Content-Type": blob.type || "application/octet-stream", "X-Tabletop-User": room.profileInfo.uid },
     body: blob,
     credentials: "same-origin",
   });
@@ -849,11 +849,11 @@ export async function replacePosePicture(room: RoomClient, c: Character, pose: C
   await room.refreshParty();
 }
 
-/** GM: renames one of a character's poses. */
+/** Their player (or the GM): renames one of a character's poses. */
 export async function renameCharacterPose(room: RoomClient, c: Character, pose: CharacterPose, name: string): Promise<void> {
   const res = await fetch(`/api/characters/${encodeURIComponent(c.id)}/poses/${encodeURIComponent(pose.id)}?room=${encodeURIComponent(room.roomId)}`, {
     method: "PUT",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-Tabletop-User": room.profileInfo.uid },
     body: JSON.stringify({ name }),
     credentials: "same-origin",
   });
@@ -861,10 +861,11 @@ export async function renameCharacterPose(room: RoomClient, c: Character, pose: 
   await room.refreshParty();
 }
 
-/** GM: takes one of a character's poses away; if they're in it, they're back in their usual picture. */
+/** Their player (or the GM): takes one of a character's poses away; if they're in it, they're back in their usual picture. */
 export async function removeCharacterPose(room: RoomClient, c: Character, pose: CharacterPose): Promise<void> {
   const res = await fetch(`/api/characters/${encodeURIComponent(c.id)}/poses/${encodeURIComponent(pose.id)}?room=${encodeURIComponent(room.roomId)}`, {
     method: "DELETE",
+    headers: { "X-Tabletop-User": room.profileInfo.uid },
     credentials: "same-origin",
   });
   if (!res.ok) throw await poseError(res, "The pose couldn't be taken away");
@@ -896,7 +897,7 @@ export async function setCharacterPose(room: RoomClient, c: Character, pose: str
   await room.refreshParty();
 }
 
-/** Whether this page chooses a character's pose: the GM's, or a browser playing them. */
+/** Whether this page chooses a character's pose, and adds and changes their poses: the GM's, or a browser playing them. */
 export function mayChoosePose(room: RoomClient, c: Character): boolean {
   return room.isGm || !!c.players?.some((p) => p.userId === room.state.me?.userId);
 }

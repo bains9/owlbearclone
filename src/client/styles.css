@@ -850,7 +850,10 @@ button:disabled {
 /* The GM's poses for a character, under their row (PartySection.tsx Poses). */
 .party-poses {
   flex-basis: 100%;
-  margin: 2px 0 8px 60px;
+  min-width: 0;
+  margin: 2px 0 8px;
+  /* In line with the name, not the picture: padding, so it stays inside the row's width. */
+  padding-left: 60px;
 }
 .party-poses p {
   margin: 0 0 6px;

@@ -1,6 +1,6 @@
 // A character's poses, 1 December 2026: pictures of them in other poses (lunging, crouching, on
-// horseback...), the GM's own, kept for every room; their player or the GM picks the one they're in on
-// their card, and their tokens show it. The token's picture follows the pose through the path a new
+// horseback...) that their player adds (or the GM, for anyone), kept for every room; their player or
+// the GM picks the one they're in on their card, and their tokens show it. The token's picture follows the pose through the path a new
 // picture takes (party.ts characterAssetName, stalePictures, followPictures on the GM's page), so it
 // keeps its place in initiative, its spells and its rings. The characters here are made up.
 import { describe, expect, it, vi } from "vitest";
@@ -162,9 +162,35 @@ describe("the guide", () => {
     const news = GUIDE.find((s) => s.id === "whats-new")!;
     expect(news.intro).toContain("The latest updates came out on 1 December 2026.");
     expect(news.parts[0].title).toBe("Poses: a character in another picture, lunging, crouching, on horseback (1 December 2026)");
-    const sheets = GUIDE.flatMap((s) => s.parts).find((p) => p.title === "Poses: pictures of a character lunging, crouching, on horseback (GM)");
+    expect(news.parts[0].steps[0]).toMatch(/^Players: open \*\*Tokens & images\*\*\. Beside your character/);
+    const sheets = GUIDE.flatMap((s) => s.parts).find((p) => p.title === "Poses: pictures of your character lunging, crouching, on horseback");
     expect(sheets).toBeDefined();
     expect(sheets!.steps.join(" ")).toContain("**Add a pose**");
+    expect(sheets!.steps.join(" ")).toContain("**I play**");
     expect(sheets!.steps.join(" ")).toContain("**Usual**");
+  });
+});
+
+describe("who adds them", () => {
+  const fs = (async () => (await import(/* @vite-ignore */ "node:" + "fs")) as { readFileSync(path: URL, encoding: "utf8"): string })();
+  const read = async (p: string) => (await fs).readFileSync(new URL(`../${p}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+
+  it("is their player, at one of the GM's tables, or the GM: the Worker asks who plays them", async () => {
+    const worker = await read("src/worker/index.ts");
+    const route = worker.slice(worker.indexOf("const posesMatch"), worker.indexOf("const poseMatch"));
+    expect(route).toContain('!(await isGm(request, env)) && !((await known()) && (await playsCharacter(directory, sheetId, request.headers.get("X-Tabletop-User"))))');
+    expect(route).toContain("return fail(403,");
+    expect(route).not.toContain('fail(401, "Sign in as the GM first.")');
+  });
+
+  it("says who's asking from the page, and shows the poses button on the player's own row", async () => {
+    const party = await read("src/client/party.ts");
+    for (const fn of ["addCharacterPose", "replacePosePicture", "renameCharacterPose", "removeCharacterPose"]) {
+      const body = party.slice(party.indexOf(`export async function ${fn}(`));
+      expect(body.slice(0, body.indexOf("\n}\n")), fn).toContain('"X-Tabletop-User": room.profileInfo.uid');
+    }
+    const section = await read("src/client/ui/PartySection.tsx");
+    expect(section).toMatch(/\{mayChooseDice\(room, c\) && <DicePick[^\n]*\n\s*\{mayChoosePose\(room, c\) && <PosesButton/);
+    expect(section).toContain("{posing && mayChoosePose(room, c) && <Poses c={c} busy={busy} act={act} />}");
   });
 });

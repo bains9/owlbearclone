@@ -3,9 +3,9 @@
 // a character's figure (their class's, or any other), or give them a picture of their own instead,
 // for every room. Who plays whom is picked here too, by the player (I play them) or the GM, for
 // every room: per-player sight sees through it. So are a character's dice (shared/diceSets.ts),
-// by their player or the GM: their rolls come in them. The GM gives a character poses here too:
-// pictures of them lunging, crouching, on horseback..., which their player or the GM picks on their
-// card (CharacterCard.tsx), and their tokens show.
+// by their player or the GM: their rolls come in them. So are a character's poses, pictures of them
+// lunging, crouching, on horseback... that their player (or the GM) adds here and picks on their card
+// (CharacterCard.tsx), and their tokens show.
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BedDouble, GalleryHorizontalEnd, ImagePlus, PersonStanding, Plus, Sunrise, Trash2, Undo2, UserRound, UserRoundCheck } from "lucide-preact";
@@ -20,6 +20,7 @@ import {
   clearCharacterPicture,
   drawCharacter,
   mayChooseDice,
+  mayChoosePose,
   newPartyDay,
   partyRest,
   placeCharacter,
@@ -128,7 +129,7 @@ function DicePick(props: { c: Character; busy: boolean; act: (fn: () => Promise<
   );
 }
 
-/** GM: one of a character's poses in their row's list: its picture, its name to change, a new picture, and taking it away. */
+/** One of a character's poses in their row's list (their player's, or the GM's): its picture, its name to change, a new picture, and taking it away. */
 function PoseRow(props: { c: Character; pose: CharacterPose; busy: boolean; act: (fn: () => Promise<unknown>) => Promise<void> }) {
   const room = useRoom();
   const { c, pose, busy, act } = props;
@@ -188,7 +189,7 @@ function PoseRow(props: { c: Character; pose: CharacterPose; busy: boolean; act:
   );
 }
 
-/** GM: a character's poses, under their row: each to name, change or take away, and Add a pose (one picture or several). */
+/** A character's poses, under their row (their player's, or the GM's): each to name, change or take away, and Add a pose (one picture or several). */
 function Poses(props: { c: Character; busy: boolean; act: (fn: () => Promise<unknown>) => Promise<void> }) {
   const room = useRoom();
   const { c, busy, act } = props;
@@ -198,7 +199,7 @@ function Poses(props: { c: Character; busy: boolean; act: (fn: () => Promise<unk
   return (
     <div class="party-poses">
       <p class="small muted">
-        Pictures of {c.name} in other poses. Their player or you pick one on their card, and their tokens show it, on the flat map and in 3D.
+        Pictures of {c.name} in other poses. Pick one on their card, under Pose: their tokens show it for everyone, on the flat map and in 3D.
       </p>
       {poses.length > 0 && (
         <ul class="party-pose-list">
@@ -226,6 +227,23 @@ function Poses(props: { c: Character; busy: boolean; act: (fn: () => Promise<unk
         }}
       />
     </div>
+  );
+}
+
+/** The poses button on a character's row: their player's, and the GM's for anyone. It opens their poses under the row. */
+function PosesButton(props: { c: Character; busy: boolean; open: boolean; toggle: () => void }) {
+  const { c } = props;
+  return (
+    <button
+      class={cx("icon-btn", props.open && "active")}
+      disabled={props.busy}
+      aria-expanded={props.open}
+      title={c.poses?.length ? `Poses (${c.poses.length}): pictures of ${c.name} lunging, crouching, on horseback...` : `Poses: pictures of ${c.name} lunging, crouching, on horseback...`}
+      aria-label={`Poses for ${c.name}`}
+      onClick={props.toggle}
+    >
+      <GalleryHorizontalEnd size={16} />
+    </button>
   );
 }
 
@@ -277,6 +295,7 @@ function PartyRow(props: { c: Character; gm: boolean }) {
             {mine ? <UserRoundCheck size={16} /> : <UserRound size={16} />}
           </button>
           {mayChooseDice(room, c) && <DicePick c={c} busy={busy} act={act} />}
+          {mayChoosePose(room, c) && <PosesButton c={c} busy={busy} open={posing} toggle={() => setPosing(!posing)} />}
         </span>
       )}
       {gm && (
@@ -311,16 +330,7 @@ function PartyRow(props: { c: Character; gm: boolean }) {
               <Undo2 size={16} />
             </button>
           )}
-          <button
-            class={cx("icon-btn", posing && "active")}
-            disabled={busy}
-            aria-expanded={posing}
-            title={c.poses?.length ? `Their poses (${c.poses.length}): pictures of them lunging, crouching, on horseback...` : "Poses: pictures of them lunging, crouching, on horseback..."}
-            aria-label={`Poses for ${c.name}`}
-            onClick={() => setPosing(!posing)}
-          >
-            <GalleryHorizontalEnd size={16} />
-          </button>
+          <PosesButton c={c} busy={busy} open={posing} toggle={() => setPosing(!posing)} />
           <input
             ref={file}
             type="file"
@@ -334,7 +344,7 @@ function PartyRow(props: { c: Character; gm: boolean }) {
           />
         </span>
       )}
-      {gm && posing && <Poses c={c} busy={busy} act={act} />}
+      {posing && mayChoosePose(room, c) && <Poses c={c} busy={busy} act={act} />}
     </li>
   );
 }

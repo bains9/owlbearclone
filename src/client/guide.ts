@@ -21,12 +21,12 @@ export const GUIDE: GuideSection[] = [
       {
         "title": "Poses: a character in another picture, lunging, crouching, on horseback (1 December 2026)",
         "steps": [
-          "GM: open **Tokens & images**. Beside a character in the **Party**, click the poses button, then **Add a pose** and choose one picture or several: each becomes a pose, named after its file. Change a name in its box.",
-          "Their player, or you: on their card, click the pose under **Pose**. **Usual** puts them back in their usual picture or figure.",
-          "Their tokens on the map change to it at once, for everyone, on the flat map and in 3D, keeping their place in Initiative, the spells on them and their rings."
+          "Players: open **Tokens & images**. Beside your character in the **Party**, click the poses button (a row of pictures), then **Add a pose** and choose one picture or several: each becomes a pose, named after its file. Change a name in its box.",
+          "On your character's card, click the pose under **Pose**. **Usual** puts you back in your usual picture or figure.",
+          "Your tokens on the map change to it at once, for everyone, on the flat map and in 3D, keeping their place in Initiative, the spells on them and their rings."
         ],
         "notes": [
-          "Poses are kept for every room, like their dice. See **Poses: pictures of a character lunging, crouching, on horseback (GM)** in **Character sheets**."
+          "Poses are kept for every room, like your dice. The GM can add and pick them for any character too. See **Poses: pictures of your character lunging, crouching, on horseback** in **Character sheets**."
         ]
       },
       {
@@ -1816,18 +1816,18 @@ export const GUIDE: GuideSection[] = [
         ]
       },
       {
-        "title": "Poses: pictures of a character lunging, crouching, on horseback (GM)",
+        "title": "Poses: pictures of your character lunging, crouching, on horseback",
         "steps": [
           "Open **Tokens & images**.",
-          "Beside a character in the **Party**, click the poses button (a row of pictures). Their poses open under them.",
+          "Beside your character in the **Party**, click the poses button (a row of pictures). If it isn't there, click **I play** first. Your poses open under your character.",
           "Click **Add a pose** and choose a picture, or several at once: each becomes a pose, named after its file (rogue-lunge.png is \"Rogue lunge\").",
           "To rename one, click its name, type, and press Enter. The picture button beside it gives it a new picture; the bin takes it away.",
-          "To put them in a pose, their player or you click it on their card, under **Pose**. **Usual** puts them back."
+          "To strike a pose, click it on your character's card, under **Pose**. **Usual** puts you back."
         ],
         "notes": [
-          "Their tokens show the pose at once, for everyone, on the flat map and in 3D, as a new picture would: they keep their place in Initiative, the spells on them and their rings. It's your page that changes them, so keep the room open.",
-          "A pose is a picture of your own, like their usual picture: a full-body picture with a see-through background looks best, and one the same height as their usual picture keeps them the same size.",
-          "A character can have 12 poses. They're kept for every room, like their dice, and only their player and the GM change which one they're in."
+          "Your tokens show the pose at once, for everyone, on the flat map and in 3D, as a new picture would: they keep their place in Initiative, the spells on them and their rings. The GM's page is the one that changes them, so the GM needs the room open.",
+          "A pose is a picture of your own: a full-body picture with a see-through background looks best, and one the same height as your usual picture keeps you the same size.",
+          "A character can have 12 poses, kept for every room, like their dice. Only their player and the GM add, change or pick them; the GM can for any character."
         ]
       },
       {

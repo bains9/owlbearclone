@@ -528,7 +528,7 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
     return fail(405, "Method not allowed.");
   }
 
-  // A character's poses (shared/characters.ts): pictures of the GM's own, kept for every room.
+  // A character's poses (shared/characters.ts): pictures their player (or the GM) adds, kept for every room.
   const posesMatch = pathname.match(/^\/api\/characters\/([A-Za-z0-9_-]{20,80})\/poses(?:\/([A-Za-z0-9]{8}))?$/);
   if (posesMatch) {
     const [, sheetId, poseId] = posesMatch;
@@ -556,7 +556,10 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
         },
       });
     }
-    if (!(await isGm(request, env))) return fail(401, "Sign in as the GM first.");
+    // Their player adds and changes their own character's poses, at one of the GM's tables; the GM, anyone's.
+    if (!(await isGm(request, env)) && !((await known()) && (await playsCharacter(directory, sheetId, request.headers.get("X-Tabletop-User"))))) {
+      return fail(403, "Only their player or the GM adds or changes a character's poses.");
+    }
     // A new pose (POST, its name in ?name=), or a new picture for one (PUT with a picture): the picture is the body.
     if ((method === "POST" && !poseId) || (method === "PUT" && poseId && !(request.headers.get("Content-Type") ?? "").startsWith("application/json"))) {
       const id = poseId ?? randomId(8);
