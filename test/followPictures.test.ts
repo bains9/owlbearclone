@@ -6,7 +6,7 @@
 // undo step. Players' pages and table displays never do it. The characters here are made up.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GUIDE } from "../src/client/guide";
-import { characterAssetName, followPictures, stalePictures } from "../src/client/party";
+import { FOLLOW_GRACE_MS, characterAssetName, followPictures, stalePictures } from "../src/client/party";
 import { RoomClient } from "../src/client/room/client";
 import type { Character } from "../src/shared/characters";
 import type { Asset, Player, TokenItem } from "../src/shared/types";
@@ -78,6 +78,10 @@ describe("which of the party's tokens show an old picture", () => {
   });
 });
 
+/** Followed now, then again once the wait is over (FOLLOW_GRACE_MS), with no timer left running. */
+const later = () => Date.now() + FOLLOW_GRACE_MS + 1;
+const noWake = () => undefined;
+
 describe("the GM's page puts the new picture on them", () => {
   it("swaps the picture in place, keeping everything else on the token, not as an undo step", async () => {
     const room = roomAs("AbCdEf123456", "gm");
@@ -89,8 +93,12 @@ describe("the GM's page puts the new picture on them", () => {
     });
     const change = vi.spyOn(room, "change").mockImplementation(() => {});
     const upload = vi.spyOn(room, "upload");
-    followPictures(room);
-    followPictures(room);
+    // Seen wrong: it waits first.
+    followPictures(room, Date.now(), noWake);
+    await tick();
+    expect(change).not.toHaveBeenCalled();
+    followPictures(room, later(), noWake);
+    followPictures(room, later(), noWake);
     await vi.waitFor(() => expect(change).toHaveBeenCalled());
     await tick();
     // Once, though asked twice; the picture already in the room, so nothing uploaded.
@@ -116,7 +124,8 @@ describe("the GM's page puts the new picture on them", () => {
       return [asset("a3", characterAssetName(pictured))];
     });
     const change = vi.spyOn(room, "change").mockImplementation(() => {});
-    followPictures(room);
+    followPictures(room, Date.now(), noWake);
+    followPictures(room, later(), noWake);
     await vi.waitFor(() => expect(change).toHaveBeenCalled());
     expect(fetched[0]).toContain(`/api/characters/${SHEET}/picture`);
     expect(upload).toHaveBeenCalledTimes(1);
@@ -133,12 +142,13 @@ describe("the GM's page puts the new picture on them", () => {
     const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("no", { status: 500 }));
     const toast = vi.spyOn(room, "toast");
     const change = vi.spyOn(room, "change").mockImplementation(() => {});
-    followPictures(room);
+    followPictures(room, Date.now(), noWake);
+    followPictures(room, later(), noWake);
     await vi.waitFor(() => expect(toast).toHaveBeenCalled());
     await tick();
     // Moving a token runs it again: not another try, nor another message.
-    followPictures(room);
-    followPictures(room);
+    followPictures(room, later(), noWake);
+    followPictures(room, later(), noWake);
     await tick();
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(toast).toHaveBeenCalledTimes(1);
@@ -153,10 +163,31 @@ describe("the GM's page puts the new picture on them", () => {
         party: { configured: true, characters: [pictured], readAt: 1 },
       });
       const change = vi.spyOn(room, "change").mockImplementation(() => {});
-      followPictures(room);
+      followPictures(room, Date.now(), noWake);
+      followPictures(room, later(), noWake);
       await tick();
       expect(change).not.toHaveBeenCalled();
     }
+  });
+
+  it("waits a moment first, so the Worker's own swap (a pose) lands, and doesn't swap them back", async () => {
+    const room = roomAs("AbCdEf12345b", "gm");
+    room.store.set({
+      items: { t1: token("t1", "a1") },
+      assets: { a1: asset("a1", characterAssetName(figure)), a2: asset("a2", characterAssetName(pictured)) },
+      party: { configured: true, characters: [pictured], readAt: 1 },
+    });
+    const change = vi.spyOn(room, "change").mockImplementation(() => {});
+    const woken: number[] = [];
+    // The token in the old picture, as the party says: wrong, so it looks again later.
+    followPictures(room, Date.now(), (_again, ms) => void woken.push(ms));
+    expect(woken).toEqual([FOLLOW_GRACE_MS + 100]);
+    // Meanwhile the Worker swaps it: right again, and nothing is done when the wait is over.
+    room.store.set({ items: { t1: token("t1", "a2") } });
+    followPictures(room, Date.now(), noWake);
+    followPictures(room, later(), noWake);
+    await tick();
+    expect(change).not.toHaveBeenCalled();
   });
 });
 

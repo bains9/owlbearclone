@@ -1,15 +1,27 @@
 // A character's poses, 1 December 2026: pictures of them in other poses (lunging, crouching, on
-// horseback...) that their player adds (or the GM, for anyone), kept for every room; their player or
-// the GM picks the one they're in on their card, and their tokens show it. The token's picture follows the pose through the path a new
-// picture takes (party.ts characterAssetName, stalePictures, followPictures on the GM's page), so it
-// keeps its place in initiative, its spells and its rings. The characters here are made up.
+// horseback...) that their own player adds, kept for every room; only that player picks the one they're
+// in, on their card, and their tokens show it in every room at once: each Room swaps their tokens'
+// picture itself (Room.followCharacter), named as the pages name it (shared wantedPicture, client
+// characterAssetName), so the GM's page (followPictures) agrees and doesn't swap them back. The
+// tokens keep their place in initiative, their spells and their rings. The characters are made up.
 import { describe, expect, it, vi } from "vitest";
 import { GUIDE } from "../src/client/guide";
 import { characterAssetName, poseNameFromFile, posePictureUrl, stalePictures } from "../src/client/party";
-import { MAX_POSES, POSE_ID, cleanPoseName, poseOf, type Character, type CharacterPose } from "../src/shared/characters";
+import { MAX_POSES, POSE_ID, cleanPoseName, poseOf, wantedPicture, type Character, type CharacterPose } from "../src/shared/characters";
+import { isCharacterPicture } from "../src/shared/library";
+import { imageSize } from "../src/worker/imageSize";
 import type { Asset, TokenItem } from "../src/shared/types";
 
-vi.mock("cloudflare:workers", () => ({ DurableObject: class {} }));
+vi.mock("cloudflare:workers", () => ({
+  DurableObject: class {
+    ctx: unknown;
+    env: unknown;
+    constructor(ctx: unknown, env: unknown) {
+      this.ctx = ctx;
+      this.env = env;
+    }
+  },
+}));
 
 const SHEET = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd";
 const LUNGE: CharacterPose = { id: "Lunge001", name: "Lunge", picture: "3f9a1c7e0b2d4f6a" };
@@ -168,29 +180,187 @@ describe("the guide", () => {
     expect(sheets!.steps.join(" ")).toContain("**Add a pose**");
     expect(sheets!.steps.join(" ")).toContain("**I play**");
     expect(sheets!.steps.join(" ")).toContain("**Usual**");
+    expect(sheets!.notes.join(" ")).toContain("Only their own player adds, changes or picks them: not other players, and not the GM.");
+    expect(sheets!.notes.join(" ")).toContain("in every room, for everyone");
   });
 });
 
-describe("who adds them", () => {
+describe("who adds and picks them", () => {
   const fs = (async () => (await import(/* @vite-ignore */ "node:" + "fs")) as { readFileSync(path: URL, encoding: "utf8"): string })();
   const read = async (p: string) => (await fs).readFileSync(new URL(`../${p}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
-  it("is their player, at one of the GM's tables, or the GM: the Worker asks who plays them", async () => {
+  it("is their own player only, at one of the GM's tables: not another player, not the GM", async () => {
     const worker = await read("src/worker/index.ts");
-    const route = worker.slice(worker.indexOf("const posesMatch"), worker.indexOf("const poseMatch"));
-    expect(route).toContain('!(await isGm(request, env)) && !((await known()) && (await playsCharacter(directory, sheetId, request.headers.get("X-Tabletop-User"))))');
-    expect(route).toContain("return fail(403,");
-    expect(route).not.toContain('fail(401, "Sign in as the GM first.")');
+    const poses = worker.slice(worker.indexOf("const posesMatch"), worker.indexOf("const poseMatch"));
+    expect(poses).toContain('if (!((await known()) && (await playsCharacter(directory, sheetId, request.headers.get("X-Tabletop-User"))))) {');
+    expect(poses).toContain('return fail(403, "Only their own player adds or changes a character\'s poses.");');
+    expect(poses).not.toMatch(/isGm\(/);
+    const pose = worker.slice(worker.indexOf("const poseMatch"), worker.indexOf("// Anything that isn't shaped like one of our room ids"));
+    expect(pose).toContain('if (!(await playsCharacter(directory, sheetId, request.headers.get("X-Tabletop-User")))) {');
+    expect(pose).not.toMatch(/isGm\(/);
   });
 
-  it("says who's asking from the page, and shows the poses button on the player's own row", async () => {
+  it("says who's asking from the page; the poses button and the Pose row are for their own player's page only", async () => {
     const party = await read("src/client/party.ts");
-    for (const fn of ["addCharacterPose", "replacePosePicture", "renameCharacterPose", "removeCharacterPose"]) {
+    for (const fn of ["addCharacterPose", "replacePosePicture", "renameCharacterPose", "removeCharacterPose", "setCharacterPose"]) {
       const body = party.slice(party.indexOf(`export async function ${fn}(`));
       expect(body.slice(0, body.indexOf("\n}\n")), fn).toContain('"X-Tabletop-User": room.profileInfo.uid');
     }
+    expect(party).toContain("return !room.isGm && !!c.players?.some((p) => p.userId === room.state.me?.userId);");
     const section = await read("src/client/ui/PartySection.tsx");
-    expect(section).toMatch(/\{mayChooseDice\(room, c\) && <DicePick[^\n]*\n\s*\{mayChoosePose\(room, c\) && <PosesButton/);
+    expect(section.match(/<PosesButton /g)?.length).toBe(1);
+    expect(section).toMatch(/\{mayChoosePose\(room, c\) && <PosesButton/);
     expect(section).toContain("{posing && mayChoosePose(room, c) && <Poses c={c} busy={busy} act={act} />}");
+    expect(await read("src/client/ui/CharacterCard.tsx")).toContain("{!folded && (c.poses?.length ?? 0) > 0 && mayChoosePose(room, c) && <PosePick c={c} />}");
+  });
+});
+
+
+// ---------------------------------------------------------------- the same name, the Worker's and the pages'
+
+describe("a picture's name", () => {
+  it("is the same for the Worker as for the pages, and counts as a character's picture in the Library", () => {
+    const posed = who({ poses: [LUNGE], pose: "Lunge001" });
+    expect(wantedPicture(posed)).toEqual({ name: characterAssetName(posed) });
+    expect(wantedPicture(who())).toEqual({ name: characterAssetName(who()) });
+    const figure = who({ picture: undefined });
+    const want = wantedPicture(figure);
+    expect("figure" in want && characterAssetName(figure).startsWith(want.figure)).toBe(true);
+    for (const c of [posed, who(), figure]) expect(isCharacterPicture(characterAssetName(c))).toBe(true);
+    expect(isCharacterPicture("Goblin chief")).toBe(false);
+  });
+
+  it("knows a picture's size from its first bytes: PNG, GIF, WebP and JPEG", () => {
+    const png = new Uint8Array(24);
+    png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 3, 0x11, 0, 0, 4, 0]);
+    expect(imageSize(png)).toEqual({ width: 785, height: 1024 });
+    expect(imageSize(new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x40, 0x01, 0xf0, 0x00]))).toEqual({ width: 320, height: 240 });
+    // WebP, extended (VP8X): width-1 and height-1 in 24 bits.
+    const vp8x = new Uint8Array(30);
+    vp8x.set([...new TextEncoder().encode("RIFF"), 0, 0, 0, 0, ...new TextEncoder().encode("WEBPVP8X")]);
+    vp8x.set([0x10, 0x03, 0x00, 0xff, 0x03, 0x00], 24);
+    expect(imageSize(vp8x)).toEqual({ width: 785, height: 1024 });
+    // WebP, lossless (VP8L): 14 bits each, after the signature byte.
+    const vp8l = new Uint8Array(30);
+    vp8l.set([...new TextEncoder().encode("RIFF"), 0, 0, 0, 0, ...new TextEncoder().encode("WEBPVP8L")]);
+    const bits = (785 - 1) | ((1024 - 1) << 14);
+    vp8l.set([0x2f, bits & 0xff, (bits >> 8) & 0xff, (bits >> 16) & 0xff, (bits >>> 24) & 0xff], 20);
+    expect(imageSize(vp8l)).toEqual({ width: 785, height: 1024 });
+    // JPEG: an APP0 segment, then a baseline frame.
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x04, 0x00, 0x03, 0x11, 0x03, 0, 0, 0, 0]);
+    expect(imageSize(jpeg)).toEqual({ width: 785, height: 1024 });
+    expect(imageSize(new Uint8Array([1, 2, 3]))).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------- every room at once
+
+interface RoomInside {
+  create(id: string, name: string): unknown;
+  items: Map<string, import("../src/shared/types").Item>;
+  scenes: Map<string, import("../src/shared/types").Scene>;
+  assets: Map<string, Asset>;
+  saveAsset(a: Asset): void;
+  followCharacter(sheetId: string, want: { name: string; source: string | null } | { figure: string }): Promise<number>;
+  webSocketMessage(ws: unknown, message: string): Promise<void>;
+}
+
+describe("a Room puts a character's tokens in their pose, by itself", () => {
+  async function aRoom(id: string, files: Map<string, { data: ArrayBuffer; type: string }>) {
+    vi.stubGlobal("WebSocketRequestResponsePair", class {});
+    const { DatabaseSync: Db } = (await import(/* @vite-ignore */ "node:" + "sqlite")) as {
+      DatabaseSync: new (path: string) => { prepare(q: string): { all(...b: unknown[]): Record<string, unknown>[] } };
+    };
+    const db = new Db(":memory:");
+    const sql = {
+      exec(q: string, ...b: unknown[]) {
+        const rows = db.prepare(q).all(...b);
+        return { toArray: () => rows, one: () => rows[0], [Symbol.iterator]: () => rows[Symbol.iterator]() };
+      },
+    };
+    const sent: { to: string; msg: Record<string, unknown> }[] = [];
+    const sock = (connId: string, userId: string, role: string) => {
+      const c = { connId, userId, name: role, color: "#888888", role, sid: `s-${connId}`, v: 12 };
+      return { send: (m: string) => void sent.push({ to: role, msg: JSON.parse(m) }), deserializeAttachment: () => c, serializeAttachment: () => undefined, close: () => undefined };
+    };
+    const sockets = [sock("c-gm", "@gm", "gm"), sock("c-pl", "player000000001", "player")];
+    const ctx = {
+      storage: { sql, transactionSync: (f: () => unknown) => f(), deleteAll: async () => undefined },
+      blockConcurrencyWhile: (f: () => unknown) => f(),
+      getWebSockets: () => sockets,
+      setWebSocketAutoResponse: () => undefined,
+    };
+    const bucket = {
+      async get(key: string) {
+        const f = files.get(key);
+        return f ? { arrayBuffer: async () => f.data, httpMetadata: { contentType: f.type } } : null;
+      },
+      async put(key: string, value: ArrayBuffer, opts: { httpMetadata?: { contentType?: string } }) {
+        files.set(key, { data: value, type: opts.httpMetadata?.contentType ?? "" });
+      },
+      async delete(key: string) {
+        files.delete(key);
+      },
+    };
+    const { Room } = (await import(/* @vite-ignore */ "../src/worker/" + "room")) as { Room: new (c: unknown, e: unknown) => RoomInside };
+    const room = new Room(ctx, { FILES: bucket, DIRECTORY: { getByName: () => ({ touchRoom: async () => undefined, gmDice: () => null, characterDice: () => null }) } });
+    room.create(id, "Room");
+    return { room, sent, scene: [...room.scenes.values()][0] };
+  }
+
+  const pic = (id: string, name: string): Asset => ({ id, name, kind: "token", width: 785, height: 1024, mime: "image/png", bytes: 100, owner: "@gm", createdAt: 1 });
+  const place = (room: RoomInside, sceneId: string, id: string, assetId: string, over: Partial<TokenItem> = {}) =>
+    room.items.set(id, { ...token(id, assetId), sceneId, ...over } as TokenItem);
+
+  it("in every room it's in, copying the pose's picture in once, keeping everything else on the token", async () => {
+    const files = new Map<string, { data: ArrayBuffer; type: string }>();
+    const png = new Uint8Array(64);
+    png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 2, 0, 0, 0, 1, 0x80]);
+    files.set(`characters/${SHEET}/poses/Lunge001`, { data: png.buffer, type: "image/png" });
+    const a = await aRoom("RoomAAAAAAA1", files);
+    const b = await aRoom("RoomBBBBBBB2", files);
+    for (const r of [a, b]) {
+      r.room.saveAsset(pic("usualpicture0001", "Testa Brightwood · picture 9d0e6b5a"));
+      r.room.assets.set("usualpicture0001", pic("usualpicture0001", "Testa Brightwood · picture 9d0e6b5a"));
+    }
+    place(a.room, a.scene.id, "t1", "usualpicture0001", { x: 350, rotation: 90, label: "Testa" });
+    place(b.room, b.scene.id, "t2", "usualpicture0001");
+    place(b.room, b.scene.id, "t3", "usualpicture0001", { hidden: true });
+    place(b.room, b.scene.id, "o1", "usualpicture0001", { character: "1SomeoneElseEntirely0000000000000000000x" });
+    const posed = who({ poses: [LUNGE], pose: "Lunge001" });
+    const want = { name: characterAssetName(posed), source: `characters/${SHEET}/poses/Lunge001` };
+    expect(await a.room.followCharacter(SHEET, want)).toBe(1);
+    expect(await b.room.followCharacter(SHEET, want)).toBe(2);
+    for (const r of [a, b]) {
+      const made = [...r.room.assets.values()].filter((x) => x.name === want.name);
+      expect(made).toHaveLength(1);
+      expect(made[0]).toMatchObject({ kind: "token", width: 512, height: 384, mime: "image/png", owner: "@gm" });
+    }
+    const t1 = a.room.items.get("t1") as TokenItem;
+    expect(t1).toMatchObject({ x: 350, rotation: 90, label: "Testa", character: SHEET });
+    expect(t1.assetId).toBe([...a.room.assets.values()].find((x) => x.name === want.name)!.id);
+    // Someone else's token stays as it is.
+    expect((b.room.items.get("o1") as TokenItem).assetId).toBe("usualpicture0001");
+    // Pages hear it: the GM gets the picture and both tokens, a player the visible token only.
+    const gmItems = b.sent.filter((m) => m.to === "gm" && m.msg.t === "items").flatMap((m) => (m.msg.upsert as TokenItem[]) ?? []);
+    expect(gmItems.map((t) => t.id).sort()).toEqual(["t2", "t3"]);
+    const playerItems = b.sent.filter((m) => m.to === "player" && m.msg.t === "items").flatMap((m) => (m.msg.upsert as TokenItem[]) ?? []);
+    expect(playerItems.map((t) => t.id)).toEqual(["t2"]);
+    expect(b.sent.some((m) => m.to === "gm" && m.msg.t === "asset.upsert")).toBe(true);
+    expect(b.sent.some((m) => m.to === "player" && m.msg.t === "asset.upsert")).toBe(false);
+    // Again: nothing to do, no second copy.
+    expect(await b.room.followCharacter(SHEET, want)).toBe(0);
+    expect([...b.room.assets.values()].filter((x) => x.name === want.name)).toHaveLength(1);
+    // Back to Usual: the picture the room has.
+    expect(await b.room.followCharacter(SHEET, { name: characterAssetName(who()), source: `characters/${SHEET}` })).toBe(2);
+    expect((b.room.items.get("t2") as TokenItem).assetId).toBe("usualpicture0001");
+    // A figure: only one the room already has, the newest by its name's start.
+    b.room.assets.set("figurepicture001", { ...pic("figurepicture001", "Testa Brightwood · figure abc123"), createdAt: 5 });
+    expect(await b.room.followCharacter(SHEET, { figure: "Testa Brightwood · figure " })).toBe(2);
+    expect(await a.room.followCharacter(SHEET, { figure: "Testa Brightwood · figure " })).toBe(0);
+    // A room without their tokens does nothing, and a picture that isn't there does nothing.
+    const c = await aRoom("RoomCCCCCCC3", files);
+    expect(await c.room.followCharacter(SHEET, want)).toBe(0);
+    expect(await a.room.followCharacter(SHEET, { name: "Testa Brightwood · pose Gone0001 12345678", source: `characters/${SHEET}/poses/Gone0001` })).toBe(0);
   });
 });

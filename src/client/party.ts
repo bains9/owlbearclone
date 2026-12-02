@@ -4,7 +4,7 @@
 // them, then reused by that person (a player sees only their own uploads, so each uploads their own).
 // A new picture reaches their tokens already on the map as well, on the GM's page (followPictures).
 
-import { KI_KEY, MAX_PRAYED, castCost, characterLabel, poseOf, prayedKey, prayedOnSheet, type Character, type CharacterPlayer, type CharacterPose, type KiAbility, type RestKind } from "../shared/characters";
+import { KI_KEY, MAX_PRAYED, castCost, characterLabel, poseOf, prayedKey, prayedOnSheet, wantedPicture, type Character, type CharacterPlayer, type CharacterPose, type KiAbility, type RestKind } from "../shared/characters";
 import { castList, highestLevel, roundsAt, type CastSpell } from "../shared/spellfx";
 import { isCharacterDice, type DiceSetId } from "../shared/diceSets";
 import type { Point } from "../shared/geometry";
@@ -25,17 +25,15 @@ type Drawn = Pick<Character, "id" | "name" | "picture" | "race" | "culture" | "c
  * don't share a token.
  */
 export function characterAssetName(c: Drawn): string {
-  const who = c.name.slice(0, 40);
-  // In a pose: that pose's picture, per pose and per version of it.
-  const pose = poseOf(c);
-  if (pose) return `${who} · pose ${pose.id} ${pose.picture.slice(0, 8)}`;
-  if (c.picture) return `${who} · picture ${c.picture.slice(0, 8)}`;
+  // In a pose: that pose's picture, per pose and per version of it; else their own picture (shared, so the Worker names them alike).
+  const want = wantedPicture(c);
+  if ("name" in want) return want.name;
   // FNV-1a, 32 bits, written short.
   let h = 0x811c9dc5;
   for (const ch of [c.id, c.race, c.culture, c.cls, c.subclass, c.cls2, c.subclass2, figureOf(c)].join("|")) {
     h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193);
   }
-  return `${who} · figure ${(h >>> 0).toString(36)}`;
+  return `${want.figure}${(h >>> 0).toString(36)}`;
 }
 
 /** Where the picture the GM chose for a character is, for this room's pages. */
@@ -135,6 +133,15 @@ const following = new Set<string>();
 /** When giving them it last failed (it said why): not tried again for a while, not at every token moved. */
 const followFailed = new Map<string, number>();
 const FOLLOW_RETRY_MS = 60_000;
+/**
+ * How long a character's tokens must stay in the wrong picture before the GM's page swaps them. The
+ * Worker swaps them itself in every room when their pose changes (Room.followCharacter), a moment
+ * before pages hear the party changed: without the wait, a GM's page still reading the old pose
+ * would swap them back, and then forward again, and everyone would see them flicker.
+ */
+export const FOLLOW_GRACE_MS = 3000;
+/** When each character's tokens were first seen in the wrong picture, by room and character. */
+const staleSince = new Map<string, number>();
 
 /**
  * GM: the party's tokens in this room take their character's picture as it is now, where they
@@ -144,14 +151,27 @@ const FOLLOW_RETRY_MS = 60_000;
  * an undo step (Undo would put the old picture back). Run whenever the party, the items or the
  * pictures change (RoomPage), so a room the GM opens later catches up too.
  */
-export function followPictures(room: RoomClient): void {
+export function followPictures(room: RoomClient, now = Date.now(), wake: (again: () => void, ms: number) => unknown = setTimeout): void {
   if (!room.isGm || room.display) return;
   const characters = room.state.party?.characters;
   if (!characters?.length) return;
-  for (const [id, tokens] of stalePictures(room.state.items, room.state.assets, characters)) {
+  const stale = stalePictures(room.state.items, room.state.assets, characters);
+  // Right again (the Worker's swap, or the party read since): forget when they went wrong.
+  for (const key of [...staleSince.keys()]) {
+    if (key.startsWith(`${room.roomId}|`) && !stale.has(key.slice(room.roomId.length + 1))) staleSince.delete(key);
+  }
+  for (const [id, tokens] of stale) {
     const key = `${room.roomId}|${id}`;
+    const since = staleSince.get(key);
+    if (since === undefined) {
+      // Just gone wrong: look again in a moment, when the Worker's swap has landed if there is one.
+      staleSince.set(key, now);
+      wake(() => followPictures(room), FOLLOW_GRACE_MS + 100);
+      continue;
+    }
+    if (now - since < FOLLOW_GRACE_MS) continue;
     const c = characters.find((x) => x.id === id);
-    if (!c || following.has(key) || Date.now() - (followFailed.get(key) ?? -Infinity) < FOLLOW_RETRY_MS) continue;
+    if (!c || following.has(key) || now - (followFailed.get(key) ?? -Infinity) < FOLLOW_RETRY_MS) continue;
     following.add(key);
     void (async () => {
       try {
@@ -823,7 +843,7 @@ export function poseNameFromFile(fileName: string): string {
   return words ? words[0].toUpperCase() + words.slice(1) : "Pose";
 }
 
-/** Their player (or the GM): adds a pose for a character, a picture of their own, for every room. */
+/** Their own player: adds a pose for a character, a picture of their own, for every room. */
 export async function addCharacterPose(room: RoomClient, c: Character, file: File, name: string): Promise<void> {
   const { blob } = await prepareImage(file, "token");
   const res = await fetch(`/api/characters/${encodeURIComponent(c.id)}/poses?room=${encodeURIComponent(room.roomId)}&name=${encodeURIComponent(name)}`, {
@@ -836,7 +856,7 @@ export async function addCharacterPose(room: RoomClient, c: Character, file: Fil
   await room.refreshParty();
 }
 
-/** Their player (or the GM): a new picture for one of a character's poses (their tokens in it take it too: followPictures). */
+/** Their own player: a new picture for one of a character's poses (their tokens in it take it too, in every room). */
 export async function replacePosePicture(room: RoomClient, c: Character, pose: CharacterPose, file: File): Promise<void> {
   const { blob } = await prepareImage(file, "token");
   const res = await fetch(`/api/characters/${encodeURIComponent(c.id)}/poses/${encodeURIComponent(pose.id)}?room=${encodeURIComponent(room.roomId)}`, {
@@ -849,7 +869,7 @@ export async function replacePosePicture(room: RoomClient, c: Character, pose: C
   await room.refreshParty();
 }
 
-/** Their player (or the GM): renames one of a character's poses. */
+/** Their own player: renames one of a character's poses. */
 export async function renameCharacterPose(room: RoomClient, c: Character, pose: CharacterPose, name: string): Promise<void> {
   const res = await fetch(`/api/characters/${encodeURIComponent(c.id)}/poses/${encodeURIComponent(pose.id)}?room=${encodeURIComponent(room.roomId)}`, {
     method: "PUT",
@@ -861,7 +881,7 @@ export async function renameCharacterPose(room: RoomClient, c: Character, pose: 
   await room.refreshParty();
 }
 
-/** Their player (or the GM): takes one of a character's poses away; if they're in it, they're back in their usual picture. */
+/** Their own player: takes one of a character's poses away; if they're in it, they're back in their usual picture. */
 export async function removeCharacterPose(room: RoomClient, c: Character, pose: CharacterPose): Promise<void> {
   const res = await fetch(`/api/characters/${encodeURIComponent(c.id)}/poses/${encodeURIComponent(pose.id)}?room=${encodeURIComponent(room.roomId)}`, {
     method: "DELETE",
@@ -873,9 +893,9 @@ export async function removeCharacterPose(room: RoomClient, c: Character, pose: 
 }
 
 /**
- * Puts a character in one of their poses (null: their usual picture), for every room: by their
- * player or the GM. This page shows it on their card at once; every page in the room reads the party
- * again (the Worker tells them), and the GM's page puts their tokens in it (followPictures).
+ * Puts a character in one of their poses (null: their usual picture), by their own player. This page
+ * shows it on their card at once; the Worker puts their tokens in it in every room, then tells this
+ * room's pages to read the party again.
  */
 export async function setCharacterPose(room: RoomClient, c: Character, pose: string | null): Promise<void> {
   const res = await fetch(`/api/characters/${encodeURIComponent(c.id)}/pose?room=${encodeURIComponent(room.roomId)}`, {
@@ -897,9 +917,9 @@ export async function setCharacterPose(room: RoomClient, c: Character, pose: str
   await room.refreshParty();
 }
 
-/** Whether this page chooses a character's pose, and adds and changes their poses: the GM's, or a browser playing them. */
+/** Whether this page chooses a character's pose, and adds and changes their poses: only a browser playing them (not the GM's). */
 export function mayChoosePose(room: RoomClient, c: Character): boolean {
-  return room.isGm || !!c.players?.some((p) => p.userId === room.state.me?.userId);
+  return !room.isGm && !!c.players?.some((p) => p.userId === room.state.me?.userId);
 }
 
 export async function clearCharacterPicture(room: RoomClient, c: Character): Promise<void> {

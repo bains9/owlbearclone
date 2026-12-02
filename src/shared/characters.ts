@@ -84,13 +84,13 @@ export interface Character {
   /** The figure the GM chose for them (an icon of PC_FIGURE_CHOICES), when it isn't their class's. */
   figure?: string;
   /**
-   * Pictures of them in other poses (lunging, crouching, on horseback...), the GM's own, kept by
-   * the Worker for every room in the order they were added (missing when there are none).
+   * Pictures of them in other poses (lunging, crouching, on horseback...), which their player adds,
+   * kept by the Worker for every room in the order they were added (missing when there are none).
    */
   poses?: CharacterPose[];
   /**
-   * The pose they're in now (the id of one of `poses`), chosen by their player or the GM: their
-   * tokens show its picture. Missing: their usual picture, or their figure.
+   * The pose they're in now (the id of one of `poses`), chosen by their player: their tokens show
+   * its picture, in every room. Missing: their usual picture, or their figure.
    */
   pose?: string;
   /**
@@ -142,6 +142,20 @@ export const POSE_ID = /^[A-Za-z0-9]{8}$/;
 /** The pose a character is in now: the one of their poses `pose` names, or null (their usual picture or figure). */
 export function poseOf(c: Pick<Character, "poses" | "pose">): CharacterPose | null {
   return (c.pose && c.poses?.find((p) => p.id === c.pose)) || null;
+}
+
+/**
+ * What a character's tokens show now, as a room's picture of it is named (client/party.ts
+ * characterAssetName, which the GM's page and the Worker both go by): their pose's picture or their
+ * usual picture, by its whole name; or their figure, by the start of its name (the rest is drawn
+ * from their sheet, in the browser).
+ */
+export function wantedPicture(c: Pick<Character, "name" | "picture" | "poses" | "pose">): { name: string } | { figure: string } {
+  const who = c.name.slice(0, 40);
+  const pose = poseOf(c);
+  if (pose) return { name: `${who} · pose ${pose.id} ${pose.picture.slice(0, 8)}` };
+  if (c.picture) return { name: `${who} · picture ${c.picture.slice(0, 8)}` };
+  return { figure: `${who} · figure ` };
 }
 
 /** A pose's name as the GM types it: trimmed, one line, 1 to 40 characters; null when it isn't one. */

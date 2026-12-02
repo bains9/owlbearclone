@@ -319,8 +319,8 @@ export function useCardFolded(): [boolean, (folded: boolean) => void] {
 }
 
 /**
- * The pose a character is in (their poses: pictures the GM gave them in the Party list), for their
- * player or the GM to change: Usual, or one of them. Their tokens show it, on every page.
+ * The pose a character is in (their poses: pictures their player added in the Party list), for their
+ * own player to change: Usual, or one of them. Their tokens show it, in every room, on every page.
  */
 function PosePick(props: { c: Character }) {
   const room = useRoom();
@@ -344,7 +344,7 @@ function PosePick(props: { c: Character }) {
           class={cx("twice-pick", (c.pose ?? null) === id && "on")}
           aria-pressed={(c.pose ?? null) === id}
           disabled={busy}
-          title={id ? `${name}: their tokens show this picture, for everyone` : "Their usual picture"}
+          title={id ? `${name}: their tokens show this picture, for everyone, in every room` : "Their usual picture"}
           onClick={() => pick(id)}
         >
           {name}

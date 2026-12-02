@@ -3,9 +3,9 @@
 // a character's figure (their class's, or any other), or give them a picture of their own instead,
 // for every room. Who plays whom is picked here too, by the player (I play them) or the GM, for
 // every room: per-player sight sees through it. So are a character's dice (shared/diceSets.ts),
-// by their player or the GM: their rolls come in them. So are a character's poses, pictures of them
-// lunging, crouching, on horseback... that their player (or the GM) adds here and picks on their card
-// (CharacterCard.tsx), and their tokens show.
+// by their player or the GM: their rolls come in them. A character's poses, pictures of them lunging,
+// crouching, on horseback..., are their own player's alone: added here and picked on their card
+// (CharacterCard.tsx), and their tokens show the pose in every room.
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BedDouble, GalleryHorizontalEnd, ImagePlus, PersonStanding, Plus, Sunrise, Trash2, Undo2, UserRound, UserRoundCheck } from "lucide-preact";
@@ -129,7 +129,7 @@ function DicePick(props: { c: Character; busy: boolean; act: (fn: () => Promise<
   );
 }
 
-/** One of a character's poses in their row's list (their player's, or the GM's): its picture, its name to change, a new picture, and taking it away. */
+/** One of a character's poses in their row's list (their own player's): its picture, its name to change, a new picture, and taking it away. */
 function PoseRow(props: { c: Character; pose: CharacterPose; busy: boolean; act: (fn: () => Promise<unknown>) => Promise<void> }) {
   const room = useRoom();
   const { c, pose, busy, act } = props;
@@ -189,7 +189,7 @@ function PoseRow(props: { c: Character; pose: CharacterPose; busy: boolean; act:
   );
 }
 
-/** A character's poses, under their row (their player's, or the GM's): each to name, change or take away, and Add a pose (one picture or several). */
+/** A character's poses, under their row (their own player's): each to name, change or take away, and Add a pose (one picture or several). */
 function Poses(props: { c: Character; busy: boolean; act: (fn: () => Promise<unknown>) => Promise<void> }) {
   const room = useRoom();
   const { c, busy, act } = props;
@@ -199,7 +199,7 @@ function Poses(props: { c: Character; busy: boolean; act: (fn: () => Promise<unk
   return (
     <div class="party-poses">
       <p class="small muted">
-        Pictures of {c.name} in other poses. Pick one on their card, under Pose: their tokens show it for everyone, on the flat map and in 3D.
+        Pictures of {c.name} in other poses. Pick one on their card, under Pose: their tokens show it for everyone, in every room, on the flat map and in 3D.
       </p>
       {poses.length > 0 && (
         <ul class="party-pose-list">
@@ -230,7 +230,7 @@ function Poses(props: { c: Character; busy: boolean; act: (fn: () => Promise<unk
   );
 }
 
-/** The poses button on a character's row: their player's, and the GM's for anyone. It opens their poses under the row. */
+/** The poses button on a character's row, for their own player. It opens their poses under the row. */
 function PosesButton(props: { c: Character; busy: boolean; open: boolean; toggle: () => void }) {
   const { c } = props;
   return (
@@ -330,7 +330,6 @@ function PartyRow(props: { c: Character; gm: boolean }) {
               <Undo2 size={16} />
             </button>
           )}
-          <PosesButton c={c} busy={busy} open={posing} toggle={() => setPosing(!posing)} />
           <input
             ref={file}
             type="file"

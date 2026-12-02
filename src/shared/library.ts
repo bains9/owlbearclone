@@ -46,7 +46,7 @@ export function shelfName(s: Shelf): string {
  * them in, so it isn't kept for every room.
  */
 export function isCharacterPicture(name: string): boolean {
-  return / · (?:figure|picture) [\w-]{1,16}$/.test(name);
+  return / · (?:figure|picture|pose [A-Za-z0-9]{8}) [\w-]{1,16}$/.test(name);
 }
 
 /** What a shelf's pictures are called at the top of its tab. */

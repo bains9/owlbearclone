@@ -9,7 +9,7 @@
 // characters/<sheet id>, for every room, and the pictures of their poses under
 // characters/<sheet id>/poses/<pose id>.
 
-import { KI_KEY, MAX_KI, MAX_PRAYED, cleanCharacter, isSpellName, type Character, type CharacterPlayer, type CharacterPose, type CharactersReply } from "../shared/characters";
+import { KI_KEY, MAX_KI, MAX_PRAYED, cleanCharacter, isSpellName, poseOf, wantedPicture, type Character, type CharacterPlayer, type CharacterPose, type CharactersReply } from "../shared/characters";
 import { isId } from "../shared/sanitize";
 import { isCharacterDice } from "../shared/diceSets";
 
@@ -268,6 +268,17 @@ export async function readParty(env: PartyEnv, cache: Cache | null, fetcher: typ
       ...dayOf(prayed[c.id]),
     })),
   };
+}
+
+/**
+ * What a character's tokens are to show in every room (Room.followCharacter): their pose's picture or
+ * their usual one, with where its bytes are in R2, or the start of their figure's name.
+ */
+export function pictureFor(c: Pick<Character, "id" | "name" | "picture" | "poses" | "pose">): { name: string; source: string | null } | { figure: string } {
+  const want = wantedPicture(c);
+  if (!("name" in want)) return want;
+  const pose = poseOf(c);
+  return { name: want.name, source: pose ? poseKey(c.id, pose.id) : pictureKey(c.id) };
 }
 
 /** A character's poses as the Worker keeps them, and the one they're in when it's one of them. */

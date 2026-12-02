@@ -9,7 +9,7 @@ import { randomId } from "../shared/ids";
 import { GM_OWNER, LIMITS, cleanText, isId } from "../shared/sanitize";
 import type { Asset, Role } from "../shared/types";
 import { clearCookie, isGm, passwordMatches, sessionCookie, signWith, verifyWith } from "./auth";
-import { FIGURE_ICON, MAX_PICTURE_BYTES, castOnSheet, forgetParty, healOnSheet, isWeaponName, keepHp, longRestBackOnSheet, longRestOnSheet, pictureKey, playsCharacter, poseKey, prayedChange, readParty, restOnSheet, sheetsAddressOk, spendOnSheet } from "./characters";
+import { FIGURE_ICON, MAX_PICTURE_BYTES, castOnSheet, forgetParty, healOnSheet, isWeaponName, keepHp, longRestBackOnSheet, longRestOnSheet, pictureFor, pictureKey, playsCharacter, poseKey, prayedChange, readParty, restOnSheet, sheetsAddressOk, spendOnSheet } from "./characters";
 import { MAX_HEAL, MAX_POSES, MAX_SPEND, POSE_ID, characterLabel, cleanPoseName, magicRestDice, restGain } from "../shared/characters";
 import { GM_DICE, PLAIN_DICE, isCharacterDice, isDiceSet, isGmDice } from "../shared/diceSets";
 import { rollDice, secureRng } from "../shared/dice";
@@ -132,6 +132,27 @@ export default {
     }
   },
 } satisfies ExportedHandler<Env>;
+
+/**
+ * A character's tokens in every room put in the picture they show now (their pose, or their usual
+ * picture or figure): each Room swaps its own (Room.followCharacter), all at once, nobody's page
+ * needed. A room that can't is left for the GM's page to catch up when it's opened (followPictures).
+ */
+async function followEverywhere(env: Env, sheetId: string): Promise<void> {
+  const directory = env.DIRECTORY.getByName("main");
+  const party = await readParty({ directory, files: env.FILES }, caches.default);
+  const c = party.characters.find((x) => x.id === sheetId);
+  if (!c) return;
+  const want = pictureFor(c);
+  const rooms = await directory.listRooms();
+  await Promise.all(
+    rooms.map((r) =>
+      env.ROOMS.getByName(r.id)
+        .followCharacter(sheetId, want)
+        .catch((err: unknown) => console.error(JSON.stringify({ message: "a character's tokens couldn't follow", room: r.id, error: String(err) }))),
+    ),
+  );
+}
 
 async function route(request: Request, env: Env, url: URL): Promise<Response> {
   const { pathname } = url;
@@ -528,16 +549,18 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
     return fail(405, "Method not allowed.");
   }
 
-  // A character's poses (shared/characters.ts): pictures their player (or the GM) adds, kept for every room.
+  // A character's poses (shared/characters.ts): pictures their own player adds, kept for every room.
   const posesMatch = pathname.match(/^\/api\/characters\/([A-Za-z0-9_-]{20,80})\/poses(?:\/([A-Za-z0-9]{8}))?$/);
   if (posesMatch) {
     const [, sheetId, poseId] = posesMatch;
     const directory = env.DIRECTORY.getByName("main");
     const roomId = url.searchParams.get("room") ?? "";
     const known = async () => new RegExp(`^${ROOM_ID}$`).test(roomId) && (await directory.listRooms()).some((r) => r.id === roomId);
-    // Pages in the room the GM is in read the party again now, for the pose buttons on cards.
+    // Their tokens in every room take the picture they show now (a new picture for their pose, or a
+    // pose taken away), then pages in the room asking read the party again, for the buttons on cards.
     const tell = async () => {
       await forgetParty({ directory }, caches.default);
+      await followEverywhere(env, sheetId);
       if (await known()) await env.ROOMS.getByName(roomId).partyChanged().catch(() => undefined);
     };
     if (method === "GET" && poseId) {
@@ -556,9 +579,9 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
         },
       });
     }
-    // Their player adds and changes their own character's poses, at one of the GM's tables; the GM, anyone's.
-    if (!(await isGm(request, env)) && !((await known()) && (await playsCharacter(directory, sheetId, request.headers.get("X-Tabletop-User"))))) {
-      return fail(403, "Only their player or the GM adds or changes a character's poses.");
+    // Only their own player adds and changes a character's poses, at one of the GM's tables: not the GM, not anyone else.
+    if (!((await known()) && (await playsCharacter(directory, sheetId, request.headers.get("X-Tabletop-User"))))) {
+      return fail(403, "Only their own player adds or changes a character's poses.");
     }
     // A new pose (POST, its name in ?name=), or a new picture for one (PUT with a picture): the picture is the body.
     if ((method === "POST" && !poseId) || (method === "PUT" && poseId && !(request.headers.get("Content-Type") ?? "").startsWith("application/json"))) {
@@ -601,7 +624,7 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
     }
     return fail(405, "Method not allowed.");
   }
-  // The pose a character is in, for every room: their player or the GM chooses (null: their usual picture).
+  // The pose a character is in, in every room: only their own player chooses (null: their usual picture).
   const poseMatch = pathname.match(/^\/api\/characters\/([A-Za-z0-9_-]{20,80})\/pose$/);
   if (poseMatch) {
     if (method !== "PUT") return fail(405, "Method not allowed.");
@@ -610,15 +633,15 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
     const roomId = url.searchParams.get("room") ?? "";
     const known = new RegExp(`^${ROOM_ID}$`).test(roomId) && (await directory.listRooms()).some((r) => r.id === roomId);
     if (!known) return fail(404, "Not found.");
-    const gm = await isGm(request, env);
-    if (!gm && !(await playsCharacter(directory, sheetId, request.headers.get("X-Tabletop-User")))) {
-      return fail(403, "Only their player or the GM chooses a character's pose.");
+    if (!(await playsCharacter(directory, sheetId, request.headers.get("X-Tabletop-User")))) {
+      return fail(403, "Only their own player chooses a character's pose.");
     }
     const body = await readJson(request);
     const pose = body?.pose ?? null;
     if (pose !== null && (typeof pose !== "string" || !POSE_ID.test(pose))) return fail(400, "That isn't one of their poses.");
     if (!(await directory.setCharacterPose(sheetId, pose))) return fail(404, "They haven't got that pose.");
-    // Every page in this room reads the party again now; the GM's page puts their tokens in the pose.
+    // Their tokens in every room take the pose, then every page in this room reads the party again.
+    await followEverywhere(env, sheetId);
     await env.ROOMS.getByName(roomId).partyChanged().catch(() => undefined);
     return json({ ok: true, pose });
   }

@@ -23,10 +23,10 @@ export const GUIDE: GuideSection[] = [
         "steps": [
           "Players: open **Tokens & images**. Beside your character in the **Party**, click the poses button (a row of pictures), then **Add a pose** and choose one picture or several: each becomes a pose, named after its file. Change a name in its box.",
           "On your character's card, click the pose under **Pose**. **Usual** puts you back in your usual picture or figure.",
-          "Your tokens on the map change to it at once, for everyone, on the flat map and in 3D, keeping their place in Initiative, the spells on them and their rings."
+          "Your tokens change to it at once, in every room, for everyone, on the flat map and in 3D, keeping their place in Initiative, the spells on them and their rings."
         ],
         "notes": [
-          "Poses are kept for every room, like your dice. The GM can add and pick them for any character too. See **Poses: pictures of your character lunging, crouching, on horseback** in **Character sheets**."
+          "Each player's poses are their own: only you add, change or pick your character's, and nobody else, the GM included. See **Poses: pictures of your character lunging, crouching, on horseback** in **Character sheets**."
         ]
       },
       {
@@ -1825,9 +1825,9 @@ export const GUIDE: GuideSection[] = [
           "To strike a pose, click it on your character's card, under **Pose**. **Usual** puts you back."
         ],
         "notes": [
-          "Your tokens show the pose at once, for everyone, on the flat map and in 3D, as a new picture would: they keep their place in Initiative, the spells on them and their rings. The GM's page is the one that changes them, so the GM needs the room open.",
+          "Your tokens show the pose at once, in every room, for everyone, on the flat map and in 3D: they keep their place in Initiative, the spells on them and their rings. Nobody needs a room open for it.",
           "A pose is a picture of your own: a full-body picture with a see-through background looks best, and one the same height as your usual picture keeps you the same size.",
-          "A character can have 12 poses, kept for every room, like their dice. Only their player and the GM add, change or pick them; the GM can for any character."
+          "A character can have 12 poses, kept for every room, like their dice. Only their own player adds, changes or picks them: not other players, and not the GM."
         ]
       },
       {

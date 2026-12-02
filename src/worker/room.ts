@@ -70,6 +70,7 @@ import { bringsCompass, isCompass, sceneSnaps } from "../shared/types";
 import { canSeeAsset, helloScenes, playerScene, sceneFor } from "./playerView";
 import { tableSettings } from "./table";
 import { kindAllowed } from "./uploads";
+import { SIZE_BYTES, imageSize } from "./imageSize";
 
 /** What a WebSocket carries: the player, and the browser tab (never shown to anyone else). */
 interface Conn extends Player {
@@ -843,6 +844,46 @@ export class Room extends DurableObject<Env> {
   partyChanged(): void {
     if (!this.info) return;
     this.broadcast({ t: "party" });
+  }
+
+  /**
+   * A character's tokens in this room, on every scene, put in the picture their character shows now
+   * (a pose picked, or their usual picture or figure again), by the Worker for every room at once.
+   * `want` is that picture's name (shared/characters.ts wantedPicture), with `source`, where its
+   * bytes are in R2, for when this room hasn't got it yet; or the start of their figure's name, a
+   * picture the room has only if one of their tokens was put down in it (pages draw figures).
+   * The tokens keep everything else; it isn't an undo step, and every page that sees them gets them.
+   * How many tokens changed.
+   */
+  async followCharacter(sheetId: string, want: { name: string; source: string | null } | { figure: string }): Promise<number> {
+    if (!this.info) return 0;
+    const tokens = [...this.items.values()].filter((i): i is TokenItem => i.kind === "token" && i.character === sheetId);
+    if (!tokens.length) return 0;
+    const pictures = [...this.assets.values()].filter((a) => a.kind === "token").sort((a, b) => a.createdAt - b.createdAt);
+    let asset =
+      "name" in want ? pictures.find((a) => a.name === want.name) : pictures.filter((a) => a.name.startsWith(want.figure)).pop();
+    if (!asset && "name" in want && want.source) {
+      const obj = await this.env.FILES.get(want.source);
+      if (!obj) return 0;
+      const body = await obj.arrayBuffer();
+      if (pictures.length + 1 > MAX_ASSETS || [...this.assets.values()].reduce((n, x) => n + x.bytes, 0) + body.byteLength > MAX_ASSET_BYTES) {
+        console.error(JSON.stringify({ message: "no room for a character's picture", room: this.info.id }));
+        return 0;
+      }
+      const size = imageSize(new Uint8Array(body, 0, Math.min(SIZE_BYTES, body.byteLength))) ?? { width: 1024, height: 1024 };
+      const mime = obj.httpMetadata?.contentType ?? "image/png";
+      const id = randomId(16);
+      await this.env.FILES.put(fileKey(this.info.id, id), body, { httpMetadata: { contentType: mime, cacheControl: "public, max-age=31536000, immutable" } });
+      asset = { id, name: want.name, kind: "token", width: size.width, height: size.height, mime, bytes: body.byteLength, owner: GM_OWNER, createdAt: Date.now() };
+      this.saveAsset(asset);
+      this.assets.set(id, asset);
+      this.broadcastAsset(asset);
+    }
+    if (!asset) return 0;
+    const next = new Map<string, Item | null>();
+    for (const t of tokens) if (t.assetId !== asset.id) next.set(t.id, { ...t, assetId: asset.id });
+    this.changeItems(next);
+    return next.size;
   }
 
   /**
