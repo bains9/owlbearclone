@@ -2,12 +2,13 @@
 // linked to the sheet, in their full-body figure (npcs/pcArt.ts) or the picture the GM chose for
 // them. The picture is drawn (or fetched) and uploaded to the room the first time someone places
 // them, then reused by that person (a player sees only their own uploads, so each uploads their own).
+// A new picture reaches their tokens already on the map as well, on the GM's page (followPictures).
 
 import { KI_KEY, MAX_PRAYED, castCost, characterLabel, prayedKey, prayedOnSheet, type Character, type CharacterPlayer, type KiAbility, type RestKind } from "../shared/characters";
 import { castList, highestLevel, roundsAt, type CastSpell } from "../shared/spellfx";
 import { isCharacterDice, type DiceSetId } from "../shared/diceSets";
 import type { Point } from "../shared/geometry";
-import type { TokenItem } from "../shared/types";
+import type { Asset, Item, TokenItem } from "../shared/types";
 import { prepareImage } from "./api";
 import { ART_PX, npcSquares } from "./npcs/npcs";
 import { drawPcArt } from "./npcs/pcArt";
@@ -98,6 +99,72 @@ function characterAsset(room: RoomClient, c: Character): Promise<string | null> 
 }
 
 /**
+ * The room's character tokens whose picture isn't the one their character has now, by character
+ * id: a picture the GM chose since they were placed (or took away), or a figure drawn from what
+ * their sheet said then. Told apart by the picture's name in the room (characterAssetName). A token
+ * whose picture isn't in the room's list, or whose character isn't in the party, is left as it is.
+ */
+export function stalePictures(items: Record<string, Item>, assets: Record<string, Asset>, characters: readonly Drawn[]): Map<string, string[]> {
+  const byId = new Map(characters.map((c) => [c.id, c]));
+  const want = new Map<string, string>();
+  const stale = new Map<string, string[]>();
+  for (const item of Object.values(items)) {
+    if (item.kind !== "token" || !item.character || !item.assetId) continue;
+    const c = byId.get(item.character);
+    const asset = assets[item.assetId];
+    if (!c || !asset) continue;
+    let name = want.get(c.id);
+    if (name === undefined) want.set(c.id, (name = characterAssetName(c)));
+    if (asset.name === name) continue;
+    stale.set(c.id, [...(stale.get(c.id) ?? []), item.id]);
+  }
+  return stale;
+}
+
+/** Characters whose tokens are being given their picture now, by room and character. */
+const following = new Set<string>();
+/** When giving them it last failed (it said why): not tried again for a while, not at every token moved. */
+const followFailed = new Map<string, number>();
+const FOLLOW_RETRY_MS = 60_000;
+
+/**
+ * GM: the party's tokens in this room take their character's picture as it is now, where they
+ * stand: a new picture (Tokens & images › Party), going back to the figure, or a sheet that changes
+ * the figure reaches the tokens already on the map, with their initiative, the spells on them and
+ * their rings kept. The picture is uploaded to the room the first time, as placing them does. Not
+ * an undo step (Undo would put the old picture back). Run whenever the party, the items or the
+ * pictures change (RoomPage), so a room the GM opens later catches up too.
+ */
+export function followPictures(room: RoomClient): void {
+  if (!room.isGm || room.display) return;
+  const characters = room.state.party?.characters;
+  if (!characters?.length) return;
+  for (const [id, tokens] of stalePictures(room.state.items, room.state.assets, characters)) {
+    const key = `${room.roomId}|${id}`;
+    const c = characters.find((x) => x.id === id);
+    if (!c || following.has(key) || Date.now() - (followFailed.get(key) ?? -Infinity) < FOLLOW_RETRY_MS) continue;
+    following.add(key);
+    void (async () => {
+      try {
+        const assetId = await characterAsset(room, c);
+        if (!assetId) {
+          followFailed.set(key, Date.now());
+          return;
+        }
+        followFailed.delete(key);
+        const patch = tokens.flatMap((tid) => {
+          const t = room.state.items[tid];
+          return t?.kind === "token" && t.character === id && t.assetId !== assetId ? [{ id: tid, set: { assetId } }] : [];
+        });
+        if (patch.length) room.change({ patch }, false);
+      } finally {
+        following.delete(key);
+      }
+    })();
+  }
+}
+
+/**
  * Puts a character on the scene in view, at `at` (where they were dropped; with `free`, not
  * snapped) or in the middle of the view: a token named after them, linked to their sheet,
  * sized by their race. The first time in a room takes a moment (their picture is uploaded).
@@ -129,7 +196,7 @@ export function putDownCharacters(room: RoomClient, ids: readonly string[], plac
   return going.map((c) => ({ label: characterLabel(c) }));
 }
 
-/** GM: gives a character a picture of the GM's own for their token, in every room, instead of their figure. */
+/** GM: gives a character a picture of the GM's own for their token, in every room, instead of their figure (their tokens on the map take it too: followPictures). */
 export async function setCharacterPicture(room: RoomClient, c: Character, file: File): Promise<void> {
   const { blob } = await prepareImage(file, "token");
   const res = await fetch(`/api/characters/${encodeURIComponent(c.id)}/picture`, {

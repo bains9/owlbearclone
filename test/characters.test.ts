@@ -529,6 +529,24 @@ describe("the Worker's reading of the party", () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps a picture's version when the bucket can't be asked, and drops it when the picture's gone", async () => {
+    // The GM's page puts tokens in the picture a reading gives (client/party.ts followPictures):
+    // a missed answer mustn't send them to their figure and back.
+    const { cache } = memoryCache();
+    const fetcher = vi.fn(async () => Response.json({ characters: [raw] }));
+    const first = await party.readParty(env(URL_, { [`characters/${SHEET}`]: "etag123" }), cache, fetcher as unknown as typeof fetch, 1000);
+    expect(first.characters[0].picture).toBe("etag123");
+    const busy = { ...env(URL_), files: { head: async () => Promise.reject(new Error("busy")) } };
+    const missed = await party.readParty(busy, cache, fetcher as unknown as typeof fetch, 40_000);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(missed.characters[0].picture).toBe("etag123");
+    const gone = await party.readParty(env(URL_), cache, fetcher as unknown as typeof fetch, 80_000);
+    expect(gone.characters[0].picture).toBeUndefined();
+    // With no reading before it, a missed answer is no picture.
+    const fresh = await party.readParty(busy, memoryCache().cache, fetcher as unknown as typeof fetch, 1000);
+    expect(fresh.characters[0].picture).toBeUndefined();
+  });
+
   it("says when it isn't set up, and passes on why the sheets couldn't be read (without keeping that)", async () => {
     const { cache, kept } = memoryCache();
     expect(await party.readParty(env(null), cache, fetch, 5)).toEqual({ configured: false, characters: [], readAt: 5 });
@@ -678,15 +696,15 @@ describe("in Tabletop", () => {
   });
 
   it("is in What's new and has a section of its own, which Room settings links to", async () => {
-    expect(GUIDE[0].parts[43].title).toBe("The party's own tokens, cards and rolls, from their character sheets (28 October 2026)");
-    expect(GUIDE[0].intro).toContain("The latest updates came out on 30 November 2026.");
+    expect(GUIDE[0].parts[44].title).toBe("The party's own tokens, cards and rolls, from their character sheets (28 October 2026)");
+    expect(GUIDE[0].intro).toContain("The latest updates came out on 1 December 2026.");
     const section = GUIDE.find((s) => s.id === "character-sheets")!;
     expect(section.parts.map((p) => p.title)).toEqual(["Place your character", "A character's card", "A long rest, and a new day (GM)", "Initiative from the sheet", "Set up the character sheets (GM)", "A character's figure, or a picture of your own (GM)", "A character's dice"]);
     expect(await source("src/client/ui/CharacterSheetsSettings.tsx")).toContain('href="/guide#character-sheets"');
   });
 
   it("leads What's new with the monk woman, under the names the figure list gives", () => {
-    const top = GUIDE[0].parts[1];
+    const top = GUIDE[0].parts[2];
     expect(top.title).toBe("GM: a monk woman for the party's tokens (30 November 2026)");
     const words = [...top.steps, ...top.notes].join("\n");
     for (const name of ["Monk (woman)", "Monk (man)"]) {

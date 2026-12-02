@@ -314,10 +314,17 @@ async function readSheets(env: PartyEnv, source: string, cache: Cache | null, fe
   }
   characters.sort((a, b) => a.name.localeCompare(b.name));
   // Each character's own picture, if the GM chose one: its version tells pages when it changed.
+  // If the bucket can't be asked just now, the last reading's stands: the GM's page puts a
+  // character's tokens in the picture the reading gives (client/party.ts followPictures), and a
+  // missed answer mustn't send them to their figure and back.
   await Promise.all(
     characters.map(async (c) => {
-      const head = await env.files.head(pictureKey(c.id)).catch(() => null);
-      if (head) c.picture = head.httpEtag.replace(/"/g, "").slice(0, 40);
+      const asked = await env.files.head(pictureKey(c.id)).then(
+        (head) => ({ head }),
+        () => null,
+      );
+      const picture = asked ? asked.head?.httpEtag.replace(/"/g, "").slice(0, 40) : kept?.characters.find((k) => k.id === c.id)?.picture;
+      if (picture) c.picture = picture;
       else delete c.picture;
     }),
   );

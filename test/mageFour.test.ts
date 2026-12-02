@@ -416,7 +416,7 @@ describe("in 3D", () => {
 describe("in the guide", () => {
   it("is first in What's new, says how signs and Secret work, and names every new spell", () => {
     const news = GUIDE.find((s) => s.id === "whats-new")!;
-    expect(news.parts[0].title).toBe("Spell effects for the new fourth-level mage spells (30 November 2026)");
+    expect(news.parts[1].title).toBe("Spell effects for the new fourth-level mage spells (30 November 2026)");
     const section = JSON.stringify(GUIDE.find((s) => s.id === "spells")!);
     expect(section).toContain("Signs, and casting in secret");
     expect(section).toContain("**GM: Secret**");

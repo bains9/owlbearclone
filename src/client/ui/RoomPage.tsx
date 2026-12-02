@@ -31,6 +31,7 @@ import { WideEdge, useNotesWide } from "./notesWide";
 import { loadDice3d, saveDice3d } from "../dice3d";
 import { voiceLink } from "../room/voiceLink";
 import { navigate, noteArrival, takeArrival } from "../nav";
+import { followPictures } from "../party";
 import { SeasonButton } from "./SeasonPicker";
 import { FpsMeter } from "./FpsMeter";
 import { LevelBar } from "./LevelBar";
@@ -257,6 +258,9 @@ function RoomShell() {
       <Guard name="the top bar" retry={(s) => s.viewSceneId}>
         <TopBar />
       </Guard>
+      <Guard name="the party's pictures">
+        <FollowPictures />
+      </Guard>
       <div class="main">
         <div class="stage-area">
           <BoardView />
@@ -389,6 +393,19 @@ const PANELS: { id: PanelId; label: string; icon: typeof MessageSquare; gm?: boo
   { id: "scenes", label: "Scenes", icon: Layers, gm: true },
   { id: "settings", label: "Room settings", icon: Settings, gm: true },
 ];
+
+/** GM: the party's tokens here take their character's picture as it is now (party.ts followPictures). */
+function FollowPictures() {
+  const room = useRoom();
+  const gm = useRoomState((s) => s.me?.role === "gm");
+  const party = useRoomState((s) => s.party);
+  const items = useRoomState((s) => s.items);
+  const assets = useRoomState((s) => s.assets);
+  useEffect(() => {
+    if (gm) followPictures(room);
+  }, [room, gm, party, items, assets]);
+  return null;
+}
 
 function TopBar() {
   const room = useRoom();

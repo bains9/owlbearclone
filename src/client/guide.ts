@@ -16,8 +16,19 @@ export const GUIDE: GuideSection[] = [
     "id": "whats-new",
     "title": "What's new",
     "audience": "everyone",
-    "intro": "What's changed in Tabletop, newest first. The latest updates came out on 30 November 2026. If a Tabletop page shows **Update: Reload** in its top bar, click it to get the newest version.",
+    "intro": "What's changed in Tabletop, newest first. The latest updates came out on 1 December 2026. If a Tabletop page shows **Update: Reload** in its top bar, click it to get the newest version.",
     "parts": [
+      {
+        "title": "GM: a character's new picture reaches their tokens on the map (1 December 2026)",
+        "steps": [
+          "Give a character a picture of your own (or a figure) in **Tokens & images** › **Party**, and their tokens already on the map change to it, where they stand.",
+          "Nothing on the token is lost: their place in **Initiative**, the spells on them, their rings, a token you've turned or mirrored, hidden or locked all stay as they were. There's no need to delete them and place them again any more."
+        ],
+        "notes": [
+          "A room you're in changes at once; any other room the next time you open it (the change is made from the GM's page).",
+          "It isn't an undo step, so Undo doesn't put the old picture back. To go back to their figure, click the arrow under the figure button."
+        ]
+      },
       {
         "title": "Spell effects for the new fourth-level mage spells (30 November 2026)",
         "steps": [
@@ -1765,7 +1776,7 @@ export const GUIDE: GuideSection[] = [
           "Or click the picture button and choose an image of your own (a full-body picture with a see-through background looks best). To go back to their figure, click the arrow under the figure button."
         ],
         "notes": [
-          "A figure or picture is used in every room, for tokens placed from then on. A token already on the map keeps its picture: delete it and place them again."
+          "A figure or picture is used in every room. Their tokens already on the map change to it too, keeping their place in Initiative and the spells on them: in a room you have open at once, in any other the next time you open it."
         ]
       },
       {
