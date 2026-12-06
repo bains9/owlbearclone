@@ -397,6 +397,10 @@ describe("on the page", () => {
     expect(card).toContain('gain.held ? "HP held" : gain.hp === null ? "HP (sheet script 11)" : ""');
     expect(card).toContain("heal those first");
     expect(card).toContain("older than version 11");
+    // A rest that gives nothing says why, not that it's on their sheet.
+    expect(card).toContain("!gain || gain.hp || needSp || needKi");
+    expect(card).toContain("got no HP back: they've lost body points, so heal those first.");
+    expect(card).toContain("error ?? noRest ??");
     // The gain itself is unchanged: held body points give no HP, and an old script gives null.
     const base = { hp: 27, maxHp: 49, sp: null, maxSp: null, rest: null } as unknown as Character;
     expect(longRestGain({ ...base, bodyPoints: 30, longRestHp: 9 }, "long")).toMatchObject({ hp: 0, held: true });

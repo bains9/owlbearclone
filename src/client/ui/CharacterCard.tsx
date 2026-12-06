@@ -397,11 +397,18 @@ export function CharacterCard(props: { c: Character; tokenId?: string | null }) 
         needKi ? "ki" : "",
       ].filter(Boolean)
     : [];
+  // The rest gives them nothing: the message says why, not that it's on their sheet.
+  const noRest =
+    !gain || gain.hp || needSp || needKi
+      ? null
+      : gain.held
+        ? `${who} got no HP back: they've lost body points, so heal those first.`
+        : `${who} got no HP back: their sheet's script is older than version 11.`;
   const [filling, setFilling] = useState(false);
   const longRest = () => {
     setFilling(true);
     partyRest(room, { newDay: false, rest: "long", only: [c.id] })
-      .then(({ error }) => room.toast(error ?? `${who}'s long rest is on their sheet (Undo is beside New day for the party).`, error ? "error" : undefined))
+      .then(({ error }) => room.toast(error ?? noRest ?? `${who}'s long rest is on their sheet (Undo is beside New day for the party).`, error ? "error" : undefined))
       .finally(() => setFilling(false));
   };
   // Their player or the GM: a combat rest after a fight, while they have fatigue to get back.
