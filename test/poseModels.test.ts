@@ -394,8 +394,8 @@ describe("the 3D view", () => {
 describe("the guide", () => {
   it("leads What's new with models for poses, and says the budget and the device switch in Character sheets", () => {
     const news = GUIDE.find((s) => s.id === "whats-new")!;
-    expect(news.parts[1].title).toBe("Poses in 3D: your character standing as a 3D model (1 December 2026)");
-    expect(news.parts[1].notes.join(" ")).toContain("2 MB at most, with up to 10,000 triangles and one texture up to 1024 pixels");
+    expect(news.parts[2].title).toBe("Poses in 3D: your character standing as a 3D model (1 December 2026)");
+    expect(news.parts[2].notes.join(" ")).toContain("2 MB at most, with up to 10,000 triangles and one texture up to 1024 pixels");
     const part = GUIDE.flatMap((s) => s.parts).find((p) => p.title === "Poses in 3D: a model instead of the picture");
     expect(part).toBeDefined();
     const all = [...part!.steps, ...part!.notes].join(" ");

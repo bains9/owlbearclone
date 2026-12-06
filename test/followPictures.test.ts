@@ -232,8 +232,8 @@ describe("the GM's page puts the new picture on them", () => {
 describe("the guide", () => {
   it("says a new picture reaches the tokens on the map, and how", () => {
     const news = GUIDE.find((s) => s.id === "whats-new")!;
-    expect(news.intro).toContain("The latest updates came out on 1 December 2026.");
-    const entry = news.parts[7];
+    expect(news.intro).toContain("The latest updates came out on 6 December 2026.");
+    const entry = news.parts[8];
     expect(entry.title).toBe("GM: a character's new picture reaches their tokens on the map (1 December 2026)");
     expect(entry.steps.join(" ")).toContain("Nothing on the token is lost");
     expect(entry.notes!.join(" ")).toContain("the next time you open it");

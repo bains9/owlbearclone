@@ -383,9 +383,20 @@ export function CharacterCard(props: { c: Character; tokenId?: string | null }) 
   const more = c.attacks.length > 0 || (c.spells?.length ?? 0) > 0;
   // GM: a long rest for this one character (8 hours, prayers kept): HP by their sheet's own Long
   // rest (8 hours), only at full body points, spell points, and ki full. The chat says what came
-  // back; Undo is beside New day for the party.
+  // back; Undo is beside New day for the party. The button shows whenever any of the three is
+  // below full, not only when the rest would give it: a character whose body points are down
+  // still needs the rest, and the label says the HP is held rather than hiding the button.
   const gain = gm ? longRestGain(c, "long") : null;
-  const restBits = gain ? [gain.hp ? `+${gain.hp} HP` : "", gain.sp ? `+${gain.sp} SP` : "", c.ki && kiLeft(c) < c.ki.max ? "ki" : ""].filter(Boolean) : [];
+  const needHp = c.hp !== null && c.maxHp !== null && c.hp < c.maxHp;
+  const needSp = c.sp !== null && c.maxSp !== null && c.sp < c.maxSp;
+  const needKi = !!c.ki && kiLeft(c) < c.ki.max;
+  const restBits = gain
+    ? [
+        needHp ? (gain.hp ? `+${gain.hp} HP` : gain.held ? "HP held" : gain.hp === null ? "HP (sheet script 11)" : "") : "",
+        needSp ? (gain.sp ? `+${gain.sp} SP` : "SP") : "",
+        needKi ? "ki" : "",
+      ].filter(Boolean)
+    : [];
   const [filling, setFilling] = useState(false);
   const longRest = () => {
     setFilling(true);
@@ -463,7 +474,7 @@ export function CharacterCard(props: { c: Character; tokenId?: string | null }) 
             <button
               class="btn btn-sm"
               disabled={filling}
-              title={`A long rest for ${who} (8 hours, prayers kept): HP back by their sheet's Long rest (8 hours), only at full body points${gain?.held ? " (they've lost body points, so none now)" : ""}, spell points by the handbook (3 × level + CON + spell stat), and ki full.`}
+              title={`A long rest for ${who} (8 hours, prayers kept): HP back by their sheet's Long rest (8 hours), only at full body points${gain?.held ? " (they've lost body points, so none now: heal those first)" : gain?.hp === null && needHp ? " (their sheet's script is older than version 11, so none until it's updated)" : ""}, spell points by the handbook (3 × level + CON + spell stat), and ki full.`}
               onClick={longRest}
             >
               <BedDouble size={14} /> Long rest · {restBits.join(" · ")}

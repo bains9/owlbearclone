@@ -379,10 +379,31 @@ describe("on the page", () => {
   });
 
   it("is in the guide", () => {
-    expect(GUIDE[0].parts[11].title).toBe("GM: a long rest gives HP back too (29 November 2026)");
+    expect(GUIDE[0].parts[12].title).toBe("GM: a long rest gives HP back too (29 November 2026)");
     const part = GUIDE.flatMap((s) => s.parts).find((p) => p.title === "A long rest, and a new day (GM)")!;
     const all = JSON.stringify(part);
     for (const words of ["**Long rest for the party**", "**Long rest (8 hours)**", "only at full body points", "Untick", "**Undo the long rest**"]) expect(all).toContain(words);
     expect(JSON.stringify(GUIDE)).toContain("version 11 (29 November 2026)");
+  });
+
+  // 6 December 2026: the card's button shows whenever HP, spell points or ki are below full, not
+  // only when the rest would give something. A character whose body points are down, or whose
+  // sheet's script is older than 11, still gets the button, with the label saying why no HP.
+  it("shows on the card whenever HP, spell points or ki are needed, and says when the HP is held", () => {
+    const card = read("src/client/ui/CharacterCard.tsx");
+    expect(card).toContain("const needHp = c.hp !== null && c.maxHp !== null && c.hp < c.maxHp;");
+    expect(card).toContain("const needSp = c.sp !== null && c.maxSp !== null && c.sp < c.maxSp;");
+    expect(card).toContain("const needKi = !!c.ki && kiLeft(c) < c.ki.max;");
+    expect(card).toContain('gain.held ? "HP held" : gain.hp === null ? "HP (sheet script 11)" : ""');
+    expect(card).toContain("heal those first");
+    expect(card).toContain("older than version 11");
+    // The gain itself is unchanged: held body points give no HP, and an old script gives null.
+    const base = { hp: 27, maxHp: 49, sp: null, maxSp: null, rest: null } as unknown as Character;
+    expect(longRestGain({ ...base, bodyPoints: 30, longRestHp: 9 }, "long")).toMatchObject({ hp: 0, held: true });
+    expect(longRestGain({ ...base, bodyPoints: 20 }, "long")).toMatchObject({ hp: null, held: false });
+    expect(longRestGain({ ...base, bodyPoints: 20, longRestHp: 9 }, "long")).toMatchObject({ hp: 9, held: false });
+    expect(GUIDE[0].parts[0].title).toBe("GM: the card's Long rest shows whenever it's needed (6 December 2026)");
+    const entry = JSON.stringify(GUIDE[0].parts[0]);
+    for (const words of ["**HP held**", "**HP (sheet script 11)**", "below full", "**Set up the character sheets (GM)**"]) expect(entry).toContain(words);
   });
 });

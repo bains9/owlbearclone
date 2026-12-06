@@ -173,9 +173,9 @@ describe("the Worker's reading of the party", () => {
 describe("the guide", () => {
   it("has poses in What's new, under the GM's, and says how in Character sheets", () => {
     const news = GUIDE.find((s) => s.id === "whats-new")!;
-    expect(news.intro).toContain("The latest updates came out on 1 December 2026.");
-    expect(news.parts[4].title).toBe("Poses: a character in another picture, lunging, crouching, on horseback (1 December 2026)");
-    expect(news.parts[4].steps[0]).toMatch(/^Players: open \*\*Tokens & images\*\*\. Beside your character/);
+    expect(news.intro).toContain("The latest updates came out on 6 December 2026.");
+    expect(news.parts[5].title).toBe("Poses: a character in another picture, lunging, crouching, on horseback (1 December 2026)");
+    expect(news.parts[5].steps[0]).toMatch(/^Players: open \*\*Tokens & images\*\*\. Beside your character/);
     const sheets = GUIDE.flatMap((s) => s.parts).find((p) => p.title === "Poses: pictures of your character lunging, crouching, on horseback");
     expect(sheets).toBeDefined();
     expect(sheets!.steps.join(" ")).toContain("**Add a pose**");
@@ -183,7 +183,7 @@ describe("the guide", () => {
     expect(sheets!.steps.join(" ")).toContain("**Usual**");
     expect(sheets!.steps.join(" ")).toContain("The GM: the poses button is beside every character in the **Party**, played or not.");
     expect(sheets!.notes.join(" ")).toContain("Their own player and the GM add, change and pick them, not other players. Whoever picks last, it's theirs.");
-    expect(news.parts[4].notes.join(" ")).toContain("Only you and the GM add, change or pick your character's poses, not other players.");
+    expect(news.parts[5].notes.join(" ")).toContain("Only you and the GM add, change or pick your character's poses, not other players.");
     // No word left about poses saying the GM can't.
     const aboutPoses = GUIDE.flatMap((s) => s.parts).filter((p) => /pose/i.test(p.title));
     expect(aboutPoses.length).toBeGreaterThanOrEqual(3);

@@ -16,8 +16,17 @@ export const GUIDE: GuideSection[] = [
     "id": "whats-new",
     "title": "What's new",
     "audience": "everyone",
-    "intro": "What's changed in Tabletop, newest first. The latest updates came out on 1 December 2026. If a Tabletop page shows **Update: Reload** in its top bar, click it to get the newest version.",
+    "intro": "What's changed in Tabletop, newest first. The latest updates came out on 6 December 2026. If a Tabletop page shows **Update: Reload** in its top bar, click it to get the newest version.",
     "parts": [
+      {
+        "title": "GM: the card's Long rest shows whenever it's needed (6 December 2026)",
+        "steps": [],
+        "notes": [
+          "**Long rest** on a character's card now shows whenever their HP, spell points or ki are below full, not only when the rest would give something back. Before, a character who had lost body points, or whose sheet's script was older than version 11, had no button at all, which looked like the rest was missing.",
+          "The label says what the rest gives: **+9 HP**, **+12 SP**, **ki**. When their body points are down it says **HP held** instead: heal those first, then the rest gives HP again. When the sheet's script is older than version 11 it says **HP (sheet script 11)**: see **Set up the character sheets (GM)**.",
+          "**Long rest for the party** and **New day for the party**, under the **Party** in **Tokens & images**, are unchanged."
+        ]
+      },
       {
         "title": "3D: figures you can see from above (1 December 2026)",
         "steps": [

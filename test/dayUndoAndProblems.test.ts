@@ -85,7 +85,7 @@ describe("a new day for the party", () => {
 describe("one character's spell points back to full", () => {
   it("is the GM's Long rest on their card (29 November 2026: HP too, test/longRest.test.ts)", () => {
     const card = read("src/client/ui/CharacterCard.tsx");
-    expect(card).toContain('gain.sp ? `+${gain.sp} SP` : ""');
+    expect(card).toContain('needSp ? (gain.sp ? `+${gain.sp} SP` : "SP") : ""');
   });
 
   it("fills their sheet up and says how many it added", async () => {
@@ -193,7 +193,7 @@ describe("problems on devices", () => {
 
 describe("in the guide", () => {
   it("leads What's new, and says how", () => {
-    expect(GUIDE[0].parts[34].title).toBe("New day asks first and can be undone, one character's spell points, and problems on devices (31 October 2026)");
+    expect(GUIDE[0].parts[35].title).toBe("New day asks first and can be undone, one character's spell points, and problems on devices (31 October 2026)");
     const all = JSON.stringify(GUIDE);
     for (const words of ["**Start the new day**", "**Undo the new day**", "**Problems on devices**", "version 7 says which it is"]) expect(all).toContain(words);
   });
