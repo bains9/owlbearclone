@@ -19,11 +19,16 @@ export const GUIDE: GuideSection[] = [
     "intro": "What's changed in Tabletop, newest first. The latest updates came out on 6 December 2026. If a Tabletop page shows **Update: Reload** in its top bar, click it to get the newest version.",
     "parts": [
       {
-        "title": "GM: the card's Long rest shows whenever it's needed (6 December 2026)",
-        "steps": [],
+        "title": "Long rest on your own character's card (6 December 2026)",
+        "steps": [
+          "Players: click your character's token. While a long rest would give them HP, spell points or ki back, their card has **Long rest**, with what it gives: **+9 HP**, **+12 SP**, **ki**.",
+          "Click it when the GM says you've rested. What comes back goes on your character's sheet, and a line in the chat tells everyone."
+        ],
         "notes": [
-          "**Long rest** on a character's card now shows whenever their HP, spell points or ki are below full, not only when the rest would give something back. Before, a character who had lost body points, or whose sheet's script was older than version 11, had no button at all, which looked like the rest was missing.",
-          "The label says what the rest gives: **+9 HP**, **+12 SP**, **ki**. When their body points are down it says **HP held** instead: heal those first, then the rest gives HP again. When the sheet's script is older than version 11 it says **HP (sheet script 11)**: see **Set up the character sheets (GM)**.",
+          "Clicked it by mistake? **Undo the long rest** is beside it for half an hour, as long as you don't reload the page.",
+          "No **Long rest** on their card? Either nothing would come back (a character who has lost body points gets no HP until those are healed), or Tabletop doesn't know they're yours: open **Tokens & images** and click **I play** beside them.",
+          "GM: **Long rest** on a character's card now shows whenever their HP, spell points or ki are below full, not only when the rest would give something back. Before, a character who had lost body points, or whose sheet's script was older than version 11, had no button at all, which looked like the rest was missing.",
+          "GM: when their body points are down, the button says **HP held** instead: heal those first, then the rest gives HP again. When the sheet's script is older than version 11 it says **HP (sheet script 11)**: see **Set up the character sheets (GM)**.",
           "**Long rest for the party** and **New day for the party**, under the **Party** in **Tokens & images**, are unchanged."
         ]
       },
@@ -1814,7 +1819,8 @@ export const GUIDE: GuideSection[] = [
           "What the card shows is the sheet as last read, a minute or so ago at most (if the sheets can't be read for a while, the card keeps their last reading). To change HP or spell points, change them in the sheet.",
           "**Ki:** a Samurai's card shows the ki pool for their level (from their sheet), what's left today, and the ki abilities they have, each with its cost. Their player or the GM clicks one to use it (its ki comes off, and a line goes in the chat), or sets what's left with − and +. **New day** on the card, the GM's **New day for the party**, or a long rest fills it.",
           "**New day for the party** and **Long rest for the party** (GM, in **Tokens & images** under the party, and under the date): see **A long rest, and a new day (GM)**.",
-          "GM: **Long rest** on a character's card gives that one character a long rest (see **A long rest, and a new day (GM)**). It shows while they have HP, spell points or ki to get back."
+          "**Long rest** on your own character's card gives them a long rest: 8 hours, prayers kept. It shows while the rest would give them HP, spell points or ki back; lost body points have to be healed before it gives HP. For half an hour after (until you reload the page), **Undo the long rest** beside it takes it back.",
+          "GM: you have **Long rest** on every character's card, whenever their HP, spell points or ki are below full. See **A long rest, and a new day (GM)**."
         ]
       },
       {
@@ -1830,6 +1836,7 @@ export const GUIDE: GuideSection[] = [
           "Untick someone who dropped into their body points and has since got fatigue back (a combat rest, say): their HP is above their body points again, so their sheet can't show that some are still lost.",
           "Spell points: a **long rest** gives 3 × caster level + CON bonus + spell-stat bonus; a **successive long rest** (a second day of rest) 3 × (level + CON + stat), up to their maximum.",
           "A line in the chat says who got what back.",
+          "Players can give their own character a long rest from their card, so agree on who clicks: theirs and yours both count.",
           "For half an hour after, **Undo the long rest** (or **Undo the new day**) puts prayers and ki back as they were and takes the HP and spell points it gave off their sheets again (a spell cast since still counts, and HP goes no lower than their body points). Several can be undone, newest first."
         ]
       },

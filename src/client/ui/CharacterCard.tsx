@@ -14,9 +14,10 @@
 // After a fight their player or the GM can take a Combat rest from the card: the dice their sheet
 // works out for their class (or a spellcaster's after magical damage, where their class gives the
 // choice) are rolled into the chat and added to their HP on the sheet, up to what fatigue gives back.
+// Either can take their Long rest from it too: a player while it would give them something back.
 
 import { useState } from "preact/hooks";
-import { BedDouble, ChevronDown, ChevronUp, Dices, ExternalLink } from "lucide-preact";
+import { BedDouble, ChevronDown, ChevronUp, Dices, ExternalLink, Undo2 } from "lucide-preact";
 import { twiceExpr, type Keep } from "../../shared/dice";
 import {
   DAMAGE_ROLLS,
@@ -39,7 +40,7 @@ import {
 } from "../../shared/characters";
 import { castList, highestLevel, type CastSpell } from "../../shared/spellfx";
 import type { ChatMessage } from "../../shared/types";
-import { castAs, castFromCard, castLevel, castingCost, kiLeft, mayChoosePose, mayPray, newPrayerDay, partyRest, setCharacterPose, setCharacterStrMatched, setKi, setPrayed, spendKi, takeCombatRest } from "../party";
+import { REST_UNDO_MS, castAs, castFromCard, castLevel, castingCost, kiLeft, mayChoosePose, mayPray, newPrayerDay, partyRest, setCharacterPose, setCharacterStrMatched, setKi, setPrayed, spendKi, takeCombatRest, undoRest } from "../party";
 import { NARROW, cx, useRoom, useRoomState } from "./common";
 
 const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
@@ -381,16 +382,19 @@ export function CharacterCard(props: { c: Character; tokenId?: string | null }) 
   };
   const [folded, setFolded] = useCardFolded();
   const more = c.attacks.length > 0 || (c.spells?.length ?? 0) > 0;
-  // GM: a long rest for this one character (8 hours, prayers kept): HP by their sheet's own Long
-  // rest (8 hours), only at full body points, spell points, and ki full. The chat says what came
-  // back; Undo is beside New day for the party. The button shows whenever any of the three is
-  // below full, not only when the rest would give it: a character whose body points are down
-  // still needs the rest, and the label says the HP is held rather than hiding the button.
-  const gain = gm ? longRestGain(c, "long") : null;
+  // Their player or the GM: a long rest for this one character (8 hours, prayers kept): HP by
+  // their sheet's own Long rest (8 hours), only at full body points, spell points, and ki full. The
+  // chat says what came back. The GM's button shows whenever any of the three is below full, not
+  // only when the rest would give it: a character whose body points are down still needs the rest,
+  // and the label says the HP is held rather than hiding the button. Their player's shows only when
+  // the rest would give them something. Undo is beside New day for the party for the GM, and
+  // beside this button for a player.
+  const gain = mayPray(room, c) ? longRestGain(c, "long") : null;
   const needHp = c.hp !== null && c.maxHp !== null && c.hp < c.maxHp;
   const needSp = c.sp !== null && c.maxSp !== null && c.sp < c.maxSp;
   const needKi = !!c.ki && kiLeft(c) < c.ki.max;
-  const restBits = gain
+  const canRest = !!gain && (gm || !!gain.hp || !!gain.sp || needKi);
+  const restBits = gain && canRest
     ? [
         needHp ? (gain.hp ? `+${gain.hp} HP` : gain.held ? "HP held" : gain.hp === null ? "HP (sheet script 11)" : "") : "",
         needSp ? (gain.sp ? `+${gain.sp} SP` : "SP") : "",
@@ -408,7 +412,18 @@ export function CharacterCard(props: { c: Character; tokenId?: string | null }) 
   const longRest = () => {
     setFilling(true);
     partyRest(room, { newDay: false, rest: "long", only: [c.id] })
-      .then(({ error }) => room.toast(error ?? noRest ?? `${who}'s long rest is on their sheet (Undo is beside New day for the party).`, error ? "error" : undefined))
+      .then(({ error }) =>
+        room.toast(error ?? noRest ?? `${who}'s long rest is on their sheet (${gm ? "Undo is beside New day for the party" : "Undo is on their card"}).`, error ? "error" : undefined),
+      )
+      .finally(() => setFilling(false));
+  };
+  // A player's own rest, to take back for half an hour: the last one from this page, if it gave them anything.
+  const lastRest = useRoomState((s) => s.restUndo).at(-1);
+  const undoable = !gm && !!gain && !!lastRest && Date.now() - lastRest.at < REST_UNDO_MS && lastRest.characters.some((x) => x.id === c.id && (x.hp || x.added || x.kiLeft !== undefined));
+  const takeBack = () => {
+    setFilling(true);
+    undoRest(room)
+      .then((error) => room.toast(error ?? `${who}'s long rest is taken back: HP, spell points and ki as they were.`, error ? "error" : undefined))
       .finally(() => setFilling(false));
   };
   // Their player or the GM: a combat rest after a fight, while they have fatigue to get back.
@@ -455,7 +470,7 @@ export function CharacterCard(props: { c: Character; tokenId?: string | null }) 
           </span>
         </div>
       )}
-      {((mayRest && (c.combatRest || magicDice)) || restBits.length > 0) && (
+      {((mayRest && (c.combatRest || magicDice)) || restBits.length > 0 || undoable) && (
         <div class="character-rest">
           {mayRest && c.combatRest && (
             <button
@@ -485,6 +500,11 @@ export function CharacterCard(props: { c: Character; tokenId?: string | null }) 
               onClick={longRest}
             >
               <BedDouble size={14} /> Long rest · {restBits.join(" · ")}
+            </button>
+          )}
+          {undoable && (
+            <button class="btn btn-sm" disabled={filling} title="HP, spell points and ki as they were before the long rest" onClick={takeBack}>
+              <Undo2 size={14} /> Undo the long rest
             </button>
           )}
         </div>

@@ -3,7 +3,8 @@
 // CON), adds it to Current HP only at full body points (checked on the sheet as it is when it
 // writes), never past Maximum HP, and takes it off again for Table's Undo, fatigue only. The GM
 // gives it with a new day, on its own (Long rest for the party), or to one character from their
-// card; each asks first (but the card), lists what everyone gets back, and can be undone.
+// card; each asks first (but the card), lists what everyone gets back, and can be undone. A player
+// takes their own character's from their card too (playerLongRest.test.ts).
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GUIDE } from "../src/client/guide";
 import { REST_UNDO_MS, longRestHp, newPartyDay, partyRest, restLine, restTitle, undoRest } from "../src/client/party";
@@ -201,12 +202,10 @@ describe("the Worker", () => {
     expect(JSON.parse(String((back.mock.calls[0] as unknown as [string, RequestInit])[1].body))).toEqual({ key: KEY, id: SHEET, longRestBack: 9 });
   });
 
-  it("gives it for the GM only, at one of the GM's tables, and Undo takes no more than a rest can give", () => {
+  it("Undo takes no more than a rest can give", () => {
     const index = read("src/worker/index.ts");
-    expect(index).toContain('if (!(await isGm(request, env))) return fail(403, "Only the GM can give a long rest.");');
     expect(index).toContain("if (undo !== undefined && (typeof undo !== \"number\" || !Number.isInteger(undo) || undo < 1 || undo > MAX_HEAL))");
     expect(index).toContain("const done = undo !== undefined ? await longRestBackOnSheet(source, key, sheetId, undo) : await longRestOnSheet(source, key, sheetId);");
-    expect(index).toContain("await forgetParty({ directory }, caches.default);\n    return json({ ok: true, hp: done.hp, was: done.was,");
   });
 
   it("takes a stand-in for the script on this computer only, for trying it out locally", () => {
@@ -371,9 +370,11 @@ describe("on the page", () => {
     expect(REST_UNDO_MS).toBe(30 * 60 * 1000);
   });
 
-  it("the card's Long rest is the GM's, for that one character", () => {
+  it("the card's Long rest is the GM's and their player's, for that one character", () => {
     const card = read("src/client/ui/CharacterCard.tsx");
-    expect(card).toContain('const gain = gm ? longRestGain(c, "long") : null;');
+    expect(card).toContain('const gain = mayPray(room, c) ? longRestGain(c, "long") : null;');
+    // The GM's whenever they're below full; a player's while the rest would give them something.
+    expect(card).toContain("const canRest = !!gain && (gm || !!gain.hp || !!gain.sp || needKi);");
     expect(card).toContain('partyRest(room, { newDay: false, rest: "long", only: [c.id] })');
     expect(card).not.toContain("BatteryFull");
   });
@@ -406,8 +407,8 @@ describe("on the page", () => {
     expect(longRestGain({ ...base, bodyPoints: 30, longRestHp: 9 }, "long")).toMatchObject({ hp: 0, held: true });
     expect(longRestGain({ ...base, bodyPoints: 20 }, "long")).toMatchObject({ hp: null, held: false });
     expect(longRestGain({ ...base, bodyPoints: 20, longRestHp: 9 }, "long")).toMatchObject({ hp: 9, held: false });
-    expect(GUIDE[0].parts[0].title).toBe("GM: the card's Long rest shows whenever it's needed (6 December 2026)");
+    expect(GUIDE[0].parts[0].title).toBe("Long rest on your own character's card (6 December 2026)");
     const entry = JSON.stringify(GUIDE[0].parts[0]);
-    for (const words of ["**HP held**", "**HP (sheet script 11)**", "below full", "**Set up the character sheets (GM)**"]) expect(entry).toContain(words);
+    for (const words of ["**Undo the long rest**", "**I play**", "**HP held**", "**HP (sheet script 11)**", "below full", "**Set up the character sheets (GM)**"]) expect(entry).toContain(words);
   });
 });

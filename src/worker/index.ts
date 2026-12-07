@@ -426,8 +426,8 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
     await forgetParty({ directory }, caches.default);
     return json({ ok: true, sp: done.sp });
   }
-  // A new day's rest (GM only, at one of the GM's tables): a character's spell points back to full
-  // on their sheet, through the GM's script.
+  // A rest's spell points (their player or the GM, at one of the GM's tables): back on a character's
+  // sheet, through the GM's script.
   const restMatch = pathname.match(/^\/api\/characters\/([A-Za-z0-9_-]{20,80})\/rest$/);
   if (restMatch) {
     if (method !== "POST") return fail(405, "Method not allowed.");
@@ -435,7 +435,8 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
     const roomId = url.searchParams.get("room") ?? "";
     const known = new RegExp(`^${ROOM_ID}$`).test(roomId) && (await directory.listRooms()).some((r) => r.id === roomId);
     if (!known) return fail(404, "Not found.");
-    if (!(await isGm(request, env))) return fail(403, "Only the GM can give spell points back.");
+    const theirs = await playsCharacter(directory, restMatch[1], request.headers.get("X-Tabletop-User"));
+    if (!theirs && !(await isGm(request, env))) return fail(403, "Only their player or the GM can give their spell points back.");
     const source = await directory.charactersSource();
     if (!source) return fail(409, "The character sheets aren't set up.");
     // How many come back: by the handbook's rule, from what the sheet says (the script's version 8 on).
@@ -446,12 +447,15 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
     const done = await restOnSheet(source, await directory.charactersKey(), restMatch[1], fetch, gain);
     if ("error" in done) return fail(502, done.error);
     await forgetParty({ directory }, caches.default);
+    if (theirs) await env.ROOMS.getByName(roomId).partyChanged().catch(() => undefined);
     return json({ ok: true, sp: done.sp });
   }
-  // A long rest's HP (GM only, at one of the GM's tables): what their sheet's own "Long rest (8
-  // hours)" says, added to their Current HP through the GM's script (version 11 on), which gives it
-  // only at full body points, as the sheet is when it writes, and stops at Maximum HP. With
-  // {undo: n}, the GM's Undo: the n HP a long rest gave taken off again (fatigue only).
+  // A long rest's HP (their player or the GM, at one of the GM's tables): what their sheet's own
+  // "Long rest (8 hours)" says, added to their Current HP through the GM's script (version 11 on),
+  // which gives it only at full body points, as the sheet is when it writes, and stops at Maximum
+  // HP. With {undo: n}, the Undo: the n HP a long rest gave taken off again (fatigue only). A
+  // player's own rest has every page in the room read the party again at once, so the GM doesn't
+  // give it twice from a card a minute old.
   const longRestMatch = pathname.match(/^\/api\/characters\/([A-Za-z0-9_-]{20,80})\/long-rest$/);
   if (longRestMatch) {
     if (method !== "POST") return fail(405, "Method not allowed.");
@@ -460,7 +464,8 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
     const roomId = url.searchParams.get("room") ?? "";
     const known = new RegExp(`^${ROOM_ID}$`).test(roomId) && (await directory.listRooms()).some((r) => r.id === roomId);
     if (!known) return fail(404, "Not found.");
-    if (!(await isGm(request, env))) return fail(403, "Only the GM can give a long rest.");
+    const theirs = await playsCharacter(directory, sheetId, request.headers.get("X-Tabletop-User"));
+    if (!theirs && !(await isGm(request, env))) return fail(403, "Only their player or the GM can take their long rest.");
     const source = await directory.charactersSource();
     if (!source) return fail(409, "The character sheets aren't set up.");
     const body = await readJson(request);
@@ -472,6 +477,7 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
     // Every page's next reading reads the sheets again, as for spell points (a rest's spell points
     // may be on their way to the same sheet, so this reading isn't kept as fresh).
     await forgetParty({ directory }, caches.default);
+    if (theirs) await env.ROOMS.getByName(roomId).partyChanged().catch(() => undefined);
     return json({ ok: true, hp: done.hp, was: done.was, ...("held" in done && done.held ? { held: true } : {}) });
   }
   // A combat rest from a character's card (their player or the GM, at one of the GM's tables): the

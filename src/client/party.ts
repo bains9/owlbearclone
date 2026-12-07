@@ -445,7 +445,7 @@ export async function newPartyDay(room: RoomClient, rest: RestKind | null, opts:
   return partyRest(room, { newDay: true, rest, noHp: opts.noHp });
 }
 
-/** A rest for the party, or some of it, as the GM gives it (partyRest). */
+/** A rest for the party, or some of it, as the GM gives it, or a player takes their own (partyRest). */
 export interface PartyRest {
   /** A new day: nothing prayed for (and ki full). */
   newDay: boolean;
@@ -458,12 +458,13 @@ export interface PartyRest {
 }
 
 /**
- * GM: a rest for the party (or the characters in `only`). A new day clears what they've prayed
- * for and fills their ki. A long rest (8 hours) fills their ki and puts back on their sheets the
- * spell points of its kind and the HP their sheet's "Long rest (8 hours)" says, only at full body
+ * GM: a rest for the party (or the characters in `only`); a player, from their card: a long rest
+ * for their own character. A new day clears what they've prayed for and fills their ki. A long
+ * rest (8 hours) fills their ki and puts back on their sheets the spell points of its kind and the HP their sheet's "Long rest (8 hours)" says, only at full body
  * points (the script checks the sheet as it is), never for anyone in `noHp`. A line in the chat
  * says what everyone got back. How many characters it was done for, and the first thing that went
- * wrong, if anything; what it changed is kept for a while (restUndo), so the GM can take it back.
+ * wrong, if anything; what it changed is kept for a while (restUndo), so whoever gave it can take
+ * it back.
  */
 export async function partyRest(room: RoomClient, how: PartyRest): Promise<{ done: number; error: string | null }> {
   const party = (room.state.party?.characters ?? []).filter((c) => !how.only || how.only.includes(c.id));
@@ -544,7 +545,7 @@ export function restLine(title: string, got: RestGot[]): string {
   return parts.length ? `${title}: ${parts.join("; ")}.` : `${title}: nobody had HP or spell points to get back.`;
 }
 
-/** How long the GM can take a rest (or a new day) back. */
+/** How long a rest (or a new day) can be taken back. */
 export const REST_UNDO_MS = 30 * 60 * 1000;
 
 /**
@@ -559,8 +560,8 @@ export interface RestUndo {
 }
 
 /**
- * GM: takes the last rest (or new day) back: each character's prayers and ki as they were, and
- * the spell points and HP it put on their sheet taken off again (no more spell points than they
+ * Takes the last rest (or new day) given from this page back: each character's prayers and ki as
+ * they were, and the spell points and HP it put on their sheet taken off again (no more spell points than they
  * have now, and HP down no further than their body points, so a spell cast or damage taken since
  * still counts). The first thing that went wrong, if anything.
  */
@@ -586,8 +587,8 @@ export async function undoRest(room: RoomClient): Promise<string | null> {
 }
 
 /**
- * GM: a character's spell points back on their sheet, by the handbook's rule for the kind of
- * long rest: shown here at once. How many it added (from their spell points as last read).
+ * Their player or the GM: a character's spell points back on their sheet, by the handbook's rule
+ * for the kind of long rest: shown here at once. How many it added (from their spell points as last read).
  */
 export async function restSpellPoints(room: RoomClient, c: Character, kind: RestKind = "long"): Promise<number> {
   const res = await fetch(`/api/characters/${encodeURIComponent(c.id)}/rest?room=${encodeURIComponent(room.roomId)}`, {
@@ -603,8 +604,8 @@ export async function restSpellPoints(room: RoomClient, c: Character, kind: Rest
 }
 
 /**
- * GM: a long rest's HP on a character's sheet (what their sheet's "Long rest (8 hours)" says,
- * only at full body points, up to Maximum HP), or, with `undo`, that many taken off again. Shown
+ * Their player or the GM: a long rest's HP on a character's sheet (what their sheet's "Long rest
+ * (8 hours)" says, only at full body points, up to Maximum HP), or, with `undo`, that many taken off again. Shown
  * here at once. Their HP before and now, and held when lost body points kept it from them.
  */
 export async function longRestHp(room: RoomClient, c: Character, undo?: number): Promise<{ hp: number; was: number; held: boolean }> {

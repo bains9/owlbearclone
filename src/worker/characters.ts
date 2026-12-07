@@ -181,8 +181,8 @@ export async function healOnSheet(source: string, key: string, sheetId: string, 
 }
 
 /**
- * A long rest's HP (GM): what their sheet's own "Long rest (8 hours)" says added to a character's
- * Current HP, through the GM's script (version 11 on), which reads it, checks they're at full body
+ * A long rest's HP (their player or the GM): what their sheet's own "Long rest (8 hours)" says
+ * added to a character's Current HP, through the GM's script (version 11 on), which reads it, checks they're at full body
  * points as the sheet is now, and stops at Maximum HP. Their HP before and now (held: lost body
  * points kept it from them), or why not.
  */
@@ -192,7 +192,7 @@ export async function longRestOnSheet(source: string, key: string, sheetId: stri
 }
 
 /**
- * The GM's Undo of a long rest: the HP it gave (`n`) taken off a character's Current HP again,
+ * The Undo of a long rest: the HP it gave (`n`) taken off a character's Current HP again,
  * through the GM's script (version 11 on), fatigue only. Their HP before and now, or why not.
  */
 export async function longRestBackOnSheet(source: string, key: string, sheetId: string, n: number, fetcher: typeof fetch = fetch): Promise<{ hp: number; was: number } | { error: string }> {
