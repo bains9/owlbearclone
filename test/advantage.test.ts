@@ -376,6 +376,6 @@ describe("the guide", () => {
     for (const words of ["2d10", "twice", "higher total", "struck through", "adv 2d10+3", "The GM decides"]) expect(text).toContain(words);
     expect(text).not.toContain("roll two d20s and keep");
     const news = GUIDE.find((s) => s.id === "whats-new")!;
-    expect(news.parts[11].title).toMatch(/^Advantage and disadvantage by the handbook/);
+    expect(news.parts[12].title).toMatch(/^Advantage and disadvantage by the handbook/);
   });
 });

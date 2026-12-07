@@ -44,7 +44,7 @@ describe("the dice tray's Hidden box", () => {
   it("leads What's new", () => {
     const news = GUIDE.find((s) => s.id === "whats-new")!;
     expect(news.intro).toContain("The latest updates came out on 6 December 2026.");
-    expect(news.parts[7].title).toBe("Hidden in the dice tray shows when it's ticked (1 December 2026)");
-    expect(news.parts[7].steps.join(" ")).toContain("**To GM**");
+    expect(news.parts[8].title).toBe("Hidden in the dice tray shows when it's ticked (1 December 2026)");
+    expect(news.parts[8].steps.join(" ")).toContain("**To GM**");
   });
 });

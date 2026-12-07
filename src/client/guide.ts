@@ -19,6 +19,19 @@ export const GUIDE: GuideSection[] = [
     "intro": "What's changed in Tabletop, newest first. The latest updates came out on 6 December 2026. If a Tabletop page shows **Update: Reload** in its top bar, click it to get the newest version.",
     "parts": [
       {
+        "title": "Weather: a warm and a cold temperate region (6 December 2026)",
+        "steps": [
+          "GM: click **Calendar**, then open **Set the date, region and weather**.",
+          "Under **The region the party is in**, pick **Temperate, warm** (fruit country: mild winters with hardly any snow, warm summers, and about half as many wet days as **Temperate**) or **Temperate, cold** (snowy winters and cool summers).",
+          "For one map somewhere else than the party, pick it under **Weather region** in **Edit scene** instead."
+        ],
+        "notes": [
+          "They're in the calendar you already have: nothing to bring in again. **Temperate** and the other regions are unchanged, and your weather stays as it is until you pick another region.",
+          "Picking a region changes the weather on every day, today's and those before it too. Weather you wrote in your own words stays.",
+          "**Warm and rainy** has warm days but very cold nights: well below freezing in winter. For somewhere mild, pick **Temperate, warm**."
+        ]
+      },
+      {
         "title": "Long rest on your own character's card (6 December 2026)",
         "steps": [
           "Players: click your character's token. While a long rest would give them HP, spell points or ki back, their card has **Long rest**, with what it gives: **+9 HP**, **+12 SP**, **ki**.",
@@ -494,7 +507,7 @@ export const GUIDE: GuideSection[] = [
         ],
         "notes": [
           "The moons' phases, the day of a season and the days a repeating event falls on (the last Tenday of a month, the night two moons are full) are worked out as Fantasy Calendar does, and checked against it.",
-          "The weather is rolled day by day for the region, the same every time it's looked at: a cold spell lasts a few days, rain is likelier in a wet season. A click rolls today's again; **New weather for the whole calendar** rolls every day afresh.",
+          "The weather is rolled day by day for the region, the same every time it's looked at: a cold spell lasts a few days, rain is likelier in a wet season. A click rolls today's again; **New weather for the whole calendar** rolls every day afresh. There are twelve regions to pick from, beside any the calendar brought with it, with three temperate ones: **Temperate**, **Temperate, warm** (milder and drier) and **Temperate, cold** (snowy winters, cool summers).",
           "Leap days and months that come only some years don't come over from Fantasy Calendar: every year is the same length here.",
           "The calendar is one for all your rooms, like the party. Everyone sees the date change the moment the GM moves it.",
           "The date and today's weather show at the top right of every map, table displays included; a click opens the panel. GM: untick **Show the date and weather on every map** to keep them to the panel.",

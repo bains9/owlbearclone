@@ -785,7 +785,7 @@ describe("figures seen from above", () => {
     expect(section).toContain("From overhead each lies on its stand with its picture fitted in the token, as on the flat map, its name under it");
     expect(section).toContain("Seen from above, it moves out in front of the stand, under the picture");
     const news = GUIDE.find((g) => g.id === "whats-new")!;
-    expect(news.parts[1].title).toBe("3D: figures you can see from above (1 December 2026)");
-    expect(news.parts[1].notes.join(" ")).toContain("so it stays over its own square");
+    expect(news.parts[2].title).toBe("3D: figures you can see from above (1 December 2026)");
+    expect(news.parts[2].notes.join(" ")).toContain("so it stays over its own square");
   });
 });

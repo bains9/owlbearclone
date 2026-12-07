@@ -123,6 +123,24 @@ describe("weather", () => {
     // Another region, another weather.
     expect(weatherOf({ ...c, climate: "Hot desert" }, 418).high).toBeGreaterThan(w.high);
   });
+
+  it("has a warm temperate region, drier and nearly without snow, and a cold one, snowy in winter", () => {
+    const c = fixture();
+    // Twenty years of each, so it's the region that shows and not one roll of the weather.
+    const years = (climate: string, from = 0, to = 360) =>
+      Array.from({ length: 20 }, (_, seed) => oracle.slice(from, to).map((r) => weatherOf({ ...c, climate, weatherSeed: seed + 1 }, r.epoch))).flat();
+    const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+    const wet = (ws: ReturnType<typeof years>) => mean(ws.map((w) => (w.precipitation === "none" ? 0 : 1)));
+    const snowy = (ws: ReturnType<typeof years>) => mean(ws.map((w) => (w.precipitation !== "none" && w.kind !== "rain" ? 1 : 0)));
+    const warm = years("Temperate, warm"), plain = years("Temperate"), cold = years("Temperate, cold");
+    expect(mean(warm.map((w) => w.high))).toBeGreaterThan(mean(plain.map((w) => w.high)) + 3);
+    expect(mean(cold.map((w) => w.high))).toBeLessThan(mean(plain.map((w) => w.high)) - 3);
+    expect(wet(warm)).toBeLessThan(wet(plain) * 0.65);
+    expect(snowy(warm)).toBeLessThan(0.01);
+    expect(snowy(years("Temperate, cold", 0, 90))).toBeGreaterThan(0.1);
+    // Still somewhere crops grow: a cold region's summer has no snow.
+    expect(snowy(years("Temperate, cold", 180, 270))).toBe(0);
+  });
 });
 
 describe("events", () => {
@@ -371,6 +389,25 @@ describe("from Fantasy Calendar", () => {
 });
 
 describe("checking a calendar sent in", () => {
+  it("gives a calendar kept from before a region was added the new ones, beside those like them, and leaves the rest", () => {
+    const c = fixture();
+    const own = { name: "The valley", seasons: [{ low: 1, high: 9, rain: 0.2, heavy: 0.1 }] };
+    const had = [own, ...c.climates.filter((x) => !x.name.startsWith("Temperate, "))];
+    const old = { ...c, climates: had, climate: "Marsh" };
+    const out = sanitizeCalendar(JSON.parse(JSON.stringify(old)))!;
+    expect(out.climates.map((x) => x.name).slice(0, 5)).toEqual(["The valley", "Temperate", "Temperate, warm", "Temperate, cold", "Warm and rainy"]);
+    expect(out.climates.filter((x) => !x.name.startsWith("Temperate, "))).toEqual(had);
+    expect(out.climate).toBe("Marsh");
+    expect(weatherOf(out, 418)).toEqual(weatherOf(old, 418));
+    // Once there, they're there: checking it again changes nothing, and one the calendar has changed is left as it is.
+    expect(sanitizeCalendar(out)!.climates).toEqual(out.climates);
+    const mine = { ...out, climates: out.climates.map((x) => (x.name === "Temperate, warm" ? { ...own, name: x.name } : x)) };
+    expect(sanitizeCalendar(mine)!.climates[2]).toEqual({ ...own, name: "Temperate, warm" });
+    // A calendar full of its own regions keeps them all.
+    const full = { ...c, climates: Array.from({ length: CALENDAR_LIMITS.climates }, (_, i) => ({ ...own, name: `Region ${i}` })), climate: "Region 39" };
+    expect(sanitizeCalendar(full)!.climates).toEqual(full.climates);
+  });
+
   it("keeps what's right, trims to the limits, and refuses what isn't one", () => {
     expect(sanitizeCalendar(null)).toBeNull();
     expect(sanitizeCalendar({ months: [] })).toBeNull();

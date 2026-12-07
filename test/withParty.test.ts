@@ -147,8 +147,8 @@ describe("in the guide", () => {
 
   it("leads What's new, and says how in Scenes and on the selection bar", () => {
     expect(news.intro).toContain("The latest updates came out on 6 December 2026.");
-    expect(news.parts[14].title).toBe("GM: NPCs that travel with the party (22 November 2026)");
-    const entry = JSON.stringify(news.parts[14]);
+    expect(news.parts[15].title).toBe("GM: NPCs that travel with the party (22 November 2026)");
+    const entry = JSON.stringify(news.parts[15]);
     expect(entry).toContain("**Travel with the party**");
     expect(entry).toContain("A hidden token goes along hidden");
     const scenes = all("scenes");

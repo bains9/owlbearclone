@@ -380,7 +380,7 @@ describe("on the page", () => {
   });
 
   it("is in the guide", () => {
-    expect(GUIDE[0].parts[12].title).toBe("GM: a long rest gives HP back too (29 November 2026)");
+    expect(GUIDE[0].parts[13].title).toBe("GM: a long rest gives HP back too (29 November 2026)");
     const part = GUIDE.flatMap((s) => s.parts).find((p) => p.title === "A long rest, and a new day (GM)")!;
     const all = JSON.stringify(part);
     for (const words of ["**Long rest for the party**", "**Long rest (8 hours)**", "only at full body points", "Untick", "**Undo the long rest**"]) expect(all).toContain(words);
@@ -407,8 +407,8 @@ describe("on the page", () => {
     expect(longRestGain({ ...base, bodyPoints: 30, longRestHp: 9 }, "long")).toMatchObject({ hp: 0, held: true });
     expect(longRestGain({ ...base, bodyPoints: 20 }, "long")).toMatchObject({ hp: null, held: false });
     expect(longRestGain({ ...base, bodyPoints: 20, longRestHp: 9 }, "long")).toMatchObject({ hp: 9, held: false });
-    expect(GUIDE[0].parts[0].title).toBe("Long rest on your own character's card (6 December 2026)");
-    const entry = JSON.stringify(GUIDE[0].parts[0]);
+    expect(GUIDE[0].parts[1].title).toBe("Long rest on your own character's card (6 December 2026)");
+    const entry = JSON.stringify(GUIDE[0].parts[1]);
     for (const words of ["**Undo the long rest**", "**I play**", "**HP held**", "**HP (sheet script 11)**", "below full", "**Set up the character sheets (GM)**"]) expect(entry).toContain(words);
   });
 });

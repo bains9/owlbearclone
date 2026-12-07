@@ -172,6 +172,8 @@ export function newCalendar(): Calendar {
 /** Regions to choose from (°C; rain is the chance of a wet day, heavy how much of it comes down hard). Four seasons, winter first. */
 export const CLIMATES: Climate[] = [
   { name: "Temperate", seasons: [{ low: -6, high: 3, rain: 0.4, heavy: 0.3 }, { low: 4, high: 15, rain: 0.4, heavy: 0.3 }, { low: 13, high: 26, rain: 0.3, heavy: 0.4 }, { low: 4, high: 15, rain: 0.45, heavy: 0.3 }] },
+  { name: "Temperate, warm", seasons: [{ low: 0, high: 9, rain: 0.25, heavy: 0.2 }, { low: 8, high: 19, rain: 0.25, heavy: 0.25 }, { low: 16, high: 29, rain: 0.15, heavy: 0.35 }, { low: 8, high: 20, rain: 0.2, heavy: 0.25 }] },
+  { name: "Temperate, cold", seasons: [{ low: -14, high: -4, rain: 0.35, heavy: 0.3 }, { low: -2, high: 9, rain: 0.35, heavy: 0.3 }, { low: 9, high: 20, rain: 0.3, heavy: 0.35 }, { low: 0, high: 10, rain: 0.4, heavy: 0.3 }] },
   { name: "Warm and rainy", seasons: [{ low: -12, high: 10, rain: 0.4, heavy: 0.5 }, { low: -1, high: 20, rain: 0.4, heavy: 0.55 }, { low: 10, high: 29, rain: 0.4, heavy: 0.6 }, { low: -1, high: 20, rain: 0.4, heavy: 0.55 }] },
   { name: "Cold desert", seasons: [{ low: -14, high: -4, rain: 0.2, heavy: 0.1 }, { low: -1, high: 11, rain: 0.25, heavy: 0.12 }, { low: 11, high: 25, rain: 0.3, heavy: 0.15 }, { low: -1, high: 11, rain: 0.25, heavy: 0.12 }] },
   { name: "Hot desert", seasons: [{ low: 5, high: 20, rain: 0.05, heavy: 0.3 }, { low: 15, high: 32, rain: 0.05, heavy: 0.3 }, { low: 25, high: 42, rain: 0.03, heavy: 0.5 }, { low: 15, high: 32, rain: 0.05, heavy: 0.3 }] },
@@ -182,6 +184,21 @@ export const CLIMATES: Climate[] = [
   { name: "Savanna", seasons: [{ low: 15, high: 30, rain: 0.05, heavy: 0.3 }, { low: 20, high: 34, rain: 0.2, heavy: 0.5 }, { low: 18, high: 28, rain: 0.6, heavy: 0.6 }, { low: 17, high: 31, rain: 0.3, heavy: 0.5 }] },
   { name: "Marsh", seasons: [{ low: -3, high: 5, rain: 0.55, heavy: 0.3 }, { low: 6, high: 17, rain: 0.5, heavy: 0.4 }, { low: 15, high: 27, rain: 0.45, heavy: 0.5 }, { low: 6, high: 17, rain: 0.55, heavy: 0.4 }] },
 ];
+
+/**
+ * A calendar's regions with the ones to choose from here that it hasn't got (a calendar keeps its
+ * own copy, so one from before a region was added lacks it), each after the one it follows in
+ * CLIMATES. Those it has stay as they are, and a full list stays as it is.
+ */
+function withPresets(climates: Climate[]): Climate[] {
+  const out = [...climates];
+  CLIMATES.forEach((preset, i) => {
+    if (out.length >= CALENDAR_LIMITS.climates || out.some((x) => x.name === preset.name)) return;
+    const before = i ? out.findIndex((x) => x.name === CLIMATES[i - 1].name) : -1;
+    out.splice(before < 0 ? out.length : before + 1, 0, { ...preset, seasons: preset.seasons.map((s) => ({ ...s })) });
+  });
+  return out;
+}
 
 // ------------------------------------------------------------------------------------- dates
 
@@ -780,7 +797,7 @@ export function fromFantasyCalendar(raw: unknown, keep?: Calendar | null, source
       out.climates = [climate, ...out.climates.filter((x) => x.name !== climate.name)].slice(0, CALENDAR_LIMITS.climates);
     }
   }
-  for (const preset of CLIMATES) if (!out.climates.some((x) => x.name === preset.name)) out.climates.push(preset);
+  out.climates = withPresets(out.climates);
   if (!keep) {
     const where = str(d.dynamic_data?.location, 40);
     out.climate = out.climates.find((x) => x.name.toLowerCase() === where.toLowerCase())?.name ?? out.climates[0].name;
@@ -915,7 +932,7 @@ export function sanitizeCalendar(raw: unknown): Calendar | null {
       .slice(0, L.moons),
     seasons: seasons.length ? seasons : fresh.seasons,
     seasonOffset: Math.max(-1e7, Math.min(1e7, Math.round(n(r.seasonOffset, 0)))),
-    climates: climates.length ? climates : [CLIMATES[0]],
+    climates: withPresets(climates),
     climate: str(r.climate, 40),
     weatherSeed: Math.round(n(r.weatherSeed, 1)) || 1,
     rerolls: record(r.rerolls, (x) => (typeof x === "number" && x > 0 && x < 1000 ? Math.round(x) : undefined)),
