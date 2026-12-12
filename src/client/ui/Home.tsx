@@ -3,6 +3,7 @@ import { Castle, Copy, LogOut, Plus, Trash } from "lucide-preact";
 import type { RoomSummary } from "../../shared/types";
 import { api, roomUrl } from "../api";
 import { continueToDungeon, dungeonNext, openDungeon, setDungeonUrl } from "../dungeonLink";
+import { setHomeAddress } from "../homeAddress";
 import { cleanDungeonUrl } from "../../shared/table";
 import { ConfirmDialog, copyText, timeAgo } from "./common";
 import { BackupsCard } from "./BackupsCard";
@@ -23,6 +24,7 @@ export function Home() {
       .then((m) => {
         const dungeon = cleanDungeonUrl(m.dungeon);
         setDungeonUrl(dungeon);
+        setHomeAddress(m.home ?? null);
         setMe({ ...m, dungeon });
       })
       .catch((e: Error) => setError(e.message));

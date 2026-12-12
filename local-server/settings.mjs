@@ -71,14 +71,14 @@ export function passwordProblem(password) {
   return null;
 }
 
-/** One line typed at the keyboard, shown as stars. */
-function typed(question) {
+/** One line typed at the keyboard, shown as stars when it's `hidden`. */
+function typed(question, hidden = true) {
   return new Promise((resolve, reject) => {
     const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
     let asked = false;
     // Whatever is typed after the question is written as stars.
     rl._writeToOutput = (text) => {
-      if (!asked || /[\r\n]/.test(text)) rl.output.write(text);
+      if (!hidden || !asked || /[\r\n]/.test(text)) rl.output.write(text);
       else rl.output.write("*".repeat(text.length));
     };
     rl.on("SIGINT", () => {
@@ -117,5 +117,24 @@ export async function askForPassword(dataDir) {
       continue;
     }
     return first;
+  }
+}
+
+/** A yes or a no from what was typed, or null for neither. Just Enter is the one that's kept. */
+export function yesOrNo(text, kept) {
+  const t = text.trim().toLowerCase();
+  if (!t) return kept;
+  return /^(y|yes)$/.test(t) ? true : /^(n|no)$/.test(t) ? false : null;
+}
+
+/** Also asked the first time: whether the home network may join. Returns what "share" becomes. */
+export async function askForSharing(share = DEFAULTS.share) {
+  const kept = share === "home-network";
+  console.log("\nPlayers on their own phones, tablets and computers can join over your home network.");
+  console.log("That's plain HTTP: only as private as the network is. Nobody outside it can join either way.\n");
+  for (;;) {
+    const yes = yesOrNo(await typed(`Let your home network in? ${kept ? "[Y/n]" : "[y/N]"} `, false), kept);
+    if (yes !== null) return yes ? "home-network" : "this-computer";
+    console.log("Please type y or n.");
   }
 }

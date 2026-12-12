@@ -33,9 +33,9 @@ interface Settings {
 }
 interface Options {
   workerOptions(appDir: string): { options: WorkerOptions; crons: string[] };
-  serverOptions(o: { appDir: string; dataDir: string; settings: Settings }): { runtime: Runtime; crons: string[]; home: boolean };
+  serverOptions(o: { appDir: string; dataDir: string; settings: Settings; address?: string }): { runtime: Runtime; crons: string[]; home: boolean };
   untilCron(cron: string, now?: number): number | null;
-  homeAddresses(interfaces: Record<string, { address: string; family: string | number; internal: boolean }[] | undefined>, port: number | string): string[];
+  homeAddresses(interfaces: Record<string, { address: string; family: string | number; internal: boolean }[] | undefined>, port: number | string, main?: string | null): string[];
 }
 interface SettingsModule {
   SHARES: string[];
@@ -46,6 +46,7 @@ interface SettingsModule {
   readSettings(dataDir: string): Settings;
   writeSettings(dataDir: string, settings: Settings): void;
   passwordProblem(password: string): string | null;
+  yesOrNo(text: string, kept: boolean): boolean | null;
 }
 
 // The local server is plain .mjs: imported by a path tsc doesn't follow.
@@ -200,6 +201,11 @@ describe("the local server's options", () => {
     expect(shared.home).toBe(true);
     expect(shared.runtime.host).toBe("0.0.0.0");
     expect(shared.runtime.workers[0].bindings).toEqual({ GM_PASSWORD: "a long password", LOADING_LINES: ["One.", "Two."], PLAIN_HTTP: HOME_NETWORK });
+
+    // Where that network opens it goes along too, for links; a table kept to this computer is never told.
+    const at = "http://192.168.1.20:5230";
+    expect(options.serverOptions({ appDir: app, dataDir: "/data", settings: { ...settings, share: "home-network" }, address: at }).runtime.workers[0].bindings).toEqual({ GM_PASSWORD: "a long password", PLAIN_HTTP: HOME_NETWORK, HOME_ADDRESS: at });
+    expect(options.serverOptions({ appDir: app, dataDir: "/data", settings, address: at }).runtime.workers[0].bindings).toEqual({ GM_PASSWORD: "a long password" });
   });
 
   it("know when the nightly job is next due", () => {
@@ -224,8 +230,23 @@ describe("the local server's options", () => {
       Mobile: [{ address: "25.1.2.3", family: "IPv4", internal: false }],
       Gone: undefined,
     };
-    expect(options.homeAddresses(interfaces, 5230)).toEqual(["http://10.0.0.7:5230", "http://192.168.1.20:5230"]);
+    expect(options.homeAddresses(interfaces, 5230)).toEqual(["http://192.168.1.20:5230", "http://10.0.0.7:5230"]);
     expect(options.homeAddresses({}, 5230)).toEqual([]);
+    // Virtual machines' own networks come last, and the one the computer really uses comes first.
+    const virtual = { ...interfaces, "vEthernet (WSL)": [{ address: "172.18.208.1", family: "IPv4", internal: false }] };
+    expect(options.homeAddresses(virtual, 5230)).toEqual(["http://192.168.1.20:5230", "http://10.0.0.7:5230", "http://172.18.208.1:5230"]);
+    expect(options.homeAddresses(virtual, 5230, "10.0.0.7")[0]).toBe("http://10.0.0.7:5230");
+    expect(options.homeAddresses(virtual, 5230, "25.1.2.3")).toEqual(options.homeAddresses(virtual, 5230));
+  });
+});
+
+describe("the first run's question about the home network", () => {
+  it("takes a yes or a no, keeps what it was on Enter, and asks again for anything else", () => {
+    for (const yes of ["y", "Y", "yes", " Yes "]) expect(settingsOf.yesOrNo(yes, false), yes).toBe(true);
+    for (const no of ["n", "N", "no", "NO "]) expect(settingsOf.yesOrNo(no, true), no).toBe(false);
+    expect(settingsOf.yesOrNo("", false)).toBe(false);
+    expect(settingsOf.yesOrNo("  ", true)).toBe(true);
+    for (const odd of ["maybe", "yep!", "1", "my password"]) expect(settingsOf.yesOrNo(odd, true), odd).toBeNull();
   });
 });
 

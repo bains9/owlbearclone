@@ -9,13 +9,19 @@ export interface TableSettings {
   dungeon: string | null;
   /** The lines shown under "Loading map…", one at a time. Empty for none. */
   lines: string[];
+  /**
+   * For a table run on the GM's own computer and shared with their home network: the address
+   * other devices there open it at, as "http://192.168.1.20:5230". Null for every other table.
+   */
+  home: string | null;
 }
 
-export const NO_TABLE_SETTINGS: TableSettings = { dungeon: null, lines: [] };
+export const NO_TABLE_SETTINGS: TableSettings = { dungeon: null, lines: [], home: null };
 
 export const TABLE_LIMITS = { lines: 100, line: 200 } as const;
 
-function isLocalHost(hostname: string): boolean {
+/** This computer, by the names a browser on it would use. */
+export function isLocalHost(hostname: string): boolean {
   return hostname === "localhost" || hostname.endsWith(".localhost") || hostname === "127.0.0.1";
 }
 
@@ -66,8 +72,21 @@ export function cleanLines(raw: unknown): string[] {
   return out;
 }
 
+/** A home network's address for this table, from whatever was set: plain HTTP at a numbered address, or null. */
+export function cleanHomeAddress(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const m = /^http:\/\/((?:\d{1,3}\.){3}\d{1,3})(:\d{1,5})?\/?$/.exec(raw.trim());
+  if (!m) return null;
+  try {
+    const url = new URL(raw.trim());
+    return isLocalHost(url.hostname) ? null : url.origin;
+  } catch {
+    return null;
+  }
+}
+
 /** Settings as a page keeps them, from whatever the server sent. */
 export function cleanTableSettings(raw: unknown): TableSettings {
-  const o = (typeof raw === "object" && raw !== null ? raw : {}) as { dungeon?: unknown; lines?: unknown };
-  return { dungeon: cleanDungeonUrl(o.dungeon), lines: cleanLines(o.lines) };
+  const o = (typeof raw === "object" && raw !== null ? raw : {}) as { dungeon?: unknown; lines?: unknown; home?: unknown };
+  return { dungeon: cleanDungeonUrl(o.dungeon), lines: cleanLines(o.lines), home: cleanHomeAddress(o.home) };
 }

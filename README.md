@@ -263,14 +263,14 @@ runtime (miniflare and workerd), with its rooms and files in a folder there:
 npm run local        # builds, then starts it at http://localhost:5230
 ```
 
-The first run asks for a GM password. Its settings are in `settings.json` in the data folder
+The first run asks for a GM password and whether the home network may join; `--setup` asks again. Its settings are in `settings.json` in the data folder
 (`%LOCALAPPDATA%\Tabletop` on Windows, `~/.local/share/tabletop` on Linux: `local-server/settings.mjs`).
 `local-server/run.mjs` reads what the app needs from the built app's own description
 (`dist/tabletop/wrangler.json`), so nothing about the app is written down twice.
 
-Only that computer can open it, unless the GM shares it with the home network (`--share home-network`,
-or `"share": "home-network"` in `settings.json`). Other devices then use the computer's address over
-plain HTTP, which a deployed table never allows (`src/worker/plainHttp.ts`). It's only as private as
+Only that computer can open it, unless the GM shares it with the home network (the first run's question,
+`--share home-network` for one run, or `"share": "home-network"` in `settings.json`). Other devices then
+use the computer's address, which is also what the GM's copied links use (`HOME_ADDRESS`), over plain HTTP, which a deployed table never allows (`src/worker/plainHttp.ts`). It's only as private as
 that network, and voice chat works only on the computer running it, because browsers keep
 microphones for HTTPS pages. For players somewhere else it needs an HTTPS address in front of it: a
 tunnel, or a certificate of your own.

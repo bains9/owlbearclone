@@ -71,9 +71,10 @@ export function workerOptions(appDir) {
 /**
  * Everything the runtime is started with, for this computer's settings: the app's options
  * with the GM's password and the table's own settings added, where its data goes, and whether
- * it listens to this computer alone or to the home network too.
+ * it listens to this computer alone or to the home network too (`address` is where that
+ * network would open it, which goes into the links the GM copies).
  */
-export function serverOptions({ appDir, dataDir, settings }) {
+export function serverOptions({ appDir, dataDir, settings, address }) {
   const { options, crons } = workerOptions(appDir);
   const home = settings.share === "home-network";
   options.bindings = {
@@ -81,7 +82,7 @@ export function serverOptions({ appDir, dataDir, settings }) {
     GM_PASSWORD: settings.gmPassword,
     ...(settings.loadingLines?.length ? { LOADING_LINES: settings.loadingLines } : {}),
     // Lets addresses inside the home network stay on plain HTTP (src/worker/plainHttp.ts).
-    ...(home ? { PLAIN_HTTP: "home-network" } : {}),
+    ...(home ? { PLAIN_HTTP: "home-network", ...(address ? { HOME_ADDRESS: address } : {}) } : {}),
   };
   return {
     crons,
@@ -115,17 +116,20 @@ export function untilCron(cron, now = Date.now()) {
 
 /**
  * The addresses other devices on the home network would use for this computer: its private
- * IPv4 addresses (os.networkInterfaces()), as "http://192.168.1.20:5230".
+ * IPv4 addresses (os.networkInterfaces()), as "http://192.168.1.20:5230", the likeliest first.
+ * A computer can have several: `main` is the one it reaches the rest of the network from, and
+ * after that 172.x comes last, because that's where virtual machines' own networks mostly are.
  */
-export function homeAddresses(interfaces, port) {
+export function homeAddresses(interfaces, port, main = null) {
   const out = [];
   for (const list of Object.values(interfaces ?? {})) {
     for (const a of list ?? []) {
       if (a.internal || (a.family !== "IPv4" && a.family !== 4)) continue;
       const [x, y] = a.address.split(".").map(Number);
       const priv = x === 10 || (x === 172 && y >= 16 && y <= 31) || (x === 192 && y === 168);
-      if (priv) out.push(`http://${a.address}:${port}`);
+      if (priv) out.push(a.address);
     }
   }
-  return [...new Set(out)].sort();
+  const rank = (ip) => (ip === main ? 0 : ip.startsWith("192.") ? 1 : ip.startsWith("10.") ? 2 : 3);
+  return [...new Set(out)].sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1)).map((ip) => `http://${ip}:${port}`);
 }

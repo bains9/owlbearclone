@@ -179,8 +179,9 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
   }
 
   if (pathname === "/api/me" && method === "GET") {
-    // dungeon: where this table's Dungeon is, or null for a table without one (shared/table.ts).
-    return json({ gm: await isGm(request, env), configured: Boolean(env.GM_PASSWORD), google: googleConfigured(env), dungeon: tableSettings(env).dungeon });
+    // dungeon: where this table's Dungeon is, or null for a table without one; home: only a table run at home has it (shared/table.ts).
+    const { dungeon, home } = tableSettings(env);
+    return json({ gm: await isGm(request, env), configured: Boolean(env.GM_PASSWORD), google: googleConfigured(env), dungeon, ...(home ? { home } : {}) });
   }
 
   // Which Tabletop this is, for a page whose files have gone (src/client/updated.ts).

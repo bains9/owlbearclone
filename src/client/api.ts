@@ -1,4 +1,5 @@
 import type { MoveResult, RoomMap } from "../shared/roomMove";
+import { linkOrigin } from "./homeAddress";
 import type { Asset, AssetKind, RoomInfo, RoomSummary } from "../shared/types";
 
 export class ApiError extends Error {
@@ -27,8 +28,8 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
-  /** configured: a GM password is set. google: Google sign-in is set up. dungeon: where this table's Dungeon is, if it has one. */
-  me: () => call<{ gm: boolean; configured: boolean; google: boolean; dungeon?: string | null }>("/api/me"),
+  /** configured: a GM password is set. google: Google sign-in is set up. dungeon: where this table's Dungeon is, if it has one. home: for a table run at home, its address there. */
+  me: () => call<{ gm: boolean; configured: boolean; google: boolean; dungeon?: string | null; home?: string }>("/api/me"),
   login: (password: string) => call<{ gm: boolean }>("/api/login", { method: "POST", body: JSON.stringify({ password }) }),
   logout: () => call<{ gm: boolean }>("/api/logout", { method: "POST", body: "{}" }),
   /** GM only: the key in this room's table display link. */
@@ -50,12 +51,12 @@ export function fileUrl(roomId: string, assetId: string): string {
 }
 
 export function roomUrl(roomId: string): string {
-  return `${location.origin}/r/${roomId}`;
+  return `${linkOrigin()}/r/${roomId}`;
 }
 
 /** The link that opens a room as a table display (it needs the GM's display key). */
 export function displayUrl(roomId: string, key: string): string {
-  return `${location.origin}/r/${roomId}?display=${encodeURIComponent(key)}`;
+  return `${linkOrigin()}/r/${roomId}?display=${encodeURIComponent(key)}`;
 }
 
 // Pictures only: a "mapdata" sidecar goes straight to uploadBlob, so it is never re-encoded.

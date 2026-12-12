@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BookOpen, CalendarDays, Castle, CircleQuestionMark, CornerUpLeft, Ellipsis, EyeOff, House, Images, Layers, Link, Maximize2, MessageSquare, Minimize2, Monitor, Music, RotateCw, ScrollText, Settings, Swords, TriangleAlert, WifiOff, X } from "lucide-preact";
 import { roomUrl } from "../api";
+import { linksStayHere } from "../homeAddress";
 import { layoutCheck } from "../layoutCheck";
 import { listNames } from "../levels";
 import { watchPageErrors } from "../pageErrors";
@@ -484,7 +485,7 @@ function TopBar() {
         problems={gm ? problems : 0}
         onProblems={() => setProblemsOpen(true)}
         onCopy={async () => {
-          if (await copyText(roomUrl(room.roomId))) room.toast("Invite link copied.");
+          if (await copyText(roomUrl(room.roomId))) room.toast(linksStayHere() ? "Invite link copied. It opens on this computer only." : "Invite link copied.");
           else room.toast(`Invite link: ${roomUrl(room.roomId)}`);
         }}
         onDisplay={() => setDisplay(true)}

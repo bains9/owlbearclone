@@ -3,6 +3,7 @@ import { CharacterSheetsSettings } from "./CharacterSheetsSettings";
 import { Copy, Download, Trash, Upload } from "lucide-preact";
 import { isMetric, switchUnits } from "../../shared/units";
 import { api, roomUrl } from "../api";
+import { linksStayHere } from "../homeAddress";
 import { exportRoom, importBackup } from "../backup";
 import type { RoomSummary } from "../../shared/types";
 import { CommitInput, ConfirmDialog, Modal, copyText, useRoom, useRoomState } from "./common";
@@ -64,6 +65,7 @@ export function SettingsPanel() {
             <Copy size={14} /> {copied ? "Copied" : "Copy"}
           </button>
         </div>
+        {linksStayHere() && <p class="small muted">This link opens on this computer only: the table isn't shared with your home network.</p>}
         <span class="small muted">Anyone with this link can join as a player. Keep it among your group.</span>
       </div>
 

@@ -1343,7 +1343,7 @@ async function main() {
 
   // The table's voice chat is shared by every room: against the live site these checks would
   // join the real voice chat (and fill it), so they run on a local server only.
-  const local = /localhost|127.0.0.1/.test(BASE);
+  const local = /^http:\/\/(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(BASE);
   if (!local) console.log("  skip  voice chat: the live table's voice chat is shared by every room");
   else {
   // voice chat (the table's, shared by every room): the server says who's in it and passes calls' signals between them

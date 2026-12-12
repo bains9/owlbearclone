@@ -4,6 +4,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { NO_TABLE_SETTINGS, TABLE_LIMITS, cleanDungeonUrl, cleanLines, cleanTableSettings } from "../src/shared/table";
 import { tableSettings } from "../src/worker/table";
+import { linkOrigin, linksStayHere, setHomeAddress } from "../src/client/homeAddress";
 import { DEFAULT_GRID, DEFAULT_SETTINGS, GM_OWNER } from "../src/shared/sanitize";
 import type { Scene } from "../src/shared/types";
 
@@ -53,22 +54,51 @@ describe("a table's loading lines", () => {
 
 describe("a table's settings, from where it's deployed", () => {
   it("are read from the Worker's settings, set either way", () => {
-    expect(tableSettings({ DUNGEON_URL: "https://dungeon.example.test", LOADING_LINES: ["One.", "Two."] })).toEqual({ dungeon: "https://dungeon.example.test/", lines: ["One.", "Two."] });
+    expect(tableSettings({ DUNGEON_URL: "https://dungeon.example.test", LOADING_LINES: ["One.", "Two."] })).toEqual({ dungeon: "https://dungeon.example.test/", lines: ["One.", "Two."], home: null });
     // As secrets, both are text.
-    expect(tableSettings({ DUNGEON_URL: "https://dungeon.example.test/", LOADING_LINES: '["One.","Two."]' })).toEqual({ dungeon: "https://dungeon.example.test/", lines: ["One.", "Two."] });
-    expect(tableSettings({ LOADING_LINES: "One.\nTwo." })).toEqual({ dungeon: null, lines: ["One.", "Two."] });
+    expect(tableSettings({ DUNGEON_URL: "https://dungeon.example.test/", LOADING_LINES: '["One.","Two."]' })).toEqual({ dungeon: "https://dungeon.example.test/", lines: ["One.", "Two."], home: null });
+    expect(tableSettings({ LOADING_LINES: "One.\nTwo." })).toEqual({ dungeon: null, lines: ["One.", "Two."], home: null });
   });
 
   it("are none for a table that set none", () => {
     expect(tableSettings({})).toEqual(NO_TABLE_SETTINGS);
     expect(tableSettings(undefined)).toEqual(NO_TABLE_SETTINGS);
-    expect(tableSettings({ DUNGEON_URL: "", LOADING_LINES: "" })).toEqual({ dungeon: null, lines: [] });
+    expect(tableSettings({ DUNGEON_URL: "", LOADING_LINES: "" })).toEqual({ dungeon: null, lines: [], home: null });
   });
 
   it("are cleaned again by the page, whatever it was sent", () => {
-    expect(cleanTableSettings({ dungeon: "https://dungeon.example.test/", lines: ["One."] })).toEqual({ dungeon: "https://dungeon.example.test/", lines: ["One."] });
+    expect(cleanTableSettings({ dungeon: "https://dungeon.example.test/", lines: ["One."] })).toEqual({ dungeon: "https://dungeon.example.test/", lines: ["One."], home: null });
     for (const odd of [undefined, null, 7, "x", [], { dungeon: 7, lines: "x".repeat(0) }]) expect(cleanTableSettings(odd), String(odd)).toEqual(NO_TABLE_SETTINGS);
-    expect(cleanTableSettings({ dungeon: "javascript:alert(1)", lines: [7, "One."] })).toEqual({ dungeon: null, lines: ["One."] });
+    expect(cleanTableSettings({ dungeon: "javascript:alert(1)", lines: [7, "One."] })).toEqual({ dungeon: null, lines: ["One."], home: null });
+  });
+});
+
+describe("a home table's address, for the links its GM copies", () => {
+  const HOME = { PLAIN_HTTP: "home-network", HOME_ADDRESS: "http://192.168.1.20:5230" };
+
+  it("is only ever a home network's, on a table that lets one in", () => {
+    expect(tableSettings(HOME).home).toBe("http://192.168.1.20:5230");
+    expect(cleanTableSettings({ home: "http://192.168.1.20:5230/" }).home).toBe("http://192.168.1.20:5230");
+    // A deployed table never has one, whatever else is set.
+    for (const share of [undefined, "", "yes", "this-computer"]) expect(tableSettings({ ...HOME, PLAIN_HTTP: share }).home, String(share)).toBeNull();
+    for (const odd of [undefined, "", 7, "https://192.168.1.20", "http://localhost:5230", "http://127.0.0.1:5230", "http://8.8.8.8:5230", "http://table.example.test", "http://192.168.1.20:5230/r/x", "http://999.1.1.1", "javascript:alert(1)"]) {
+      expect(tableSettings({ ...HOME, HOME_ADDRESS: odd }).home, String(odd)).toBeNull();
+    }
+  });
+
+  it("is what links start with on the GM's own computer, and nowhere else", () => {
+    const at = (origin: string) => ({ hostname: new URL(origin).hostname, origin });
+    setHomeAddress(null);
+    expect(linkOrigin(at("http://localhost:5230"))).toBe("http://localhost:5230");
+    expect(linksStayHere(at("http://localhost:5230"))).toBe(true);
+    expect(linksStayHere(at("https://table.example.test"))).toBe(false);
+    setHomeAddress("http://192.168.1.20:5230");
+    expect(linkOrigin(at("http://localhost:5230"))).toBe("http://192.168.1.20:5230");
+    expect(linksStayHere(at("http://localhost:5230"))).toBe(false);
+    // Opened at another of its addresses, or on a deployed table: the page's own.
+    expect(linkOrigin(at("http://10.0.0.7:5230"))).toBe("http://10.0.0.7:5230");
+    expect(linkOrigin(at("https://table.example.test"))).toBe("https://table.example.test");
+    setHomeAddress(null);
   });
 });
 
@@ -89,7 +119,7 @@ describe("the code itself", () => {
 
   it("asks the server where Dungeon is, for the home page and for a room", async () => {
     const worker = await source("src/worker/index.ts");
-    expect(worker).toContain("dungeon: tableSettings(env).dungeon");
+    expect(worker).toContain("const { dungeon, home } = tableSettings(env);");
     expect(worker).toContain("return staticFile(request, env.ASSETS, tableSettings(env));");
     const link = await source("src/client/dungeonLink.ts");
     expect(link).not.toMatch(/https?:\/\/(?!dungeon\.example\.com)/);
@@ -110,7 +140,7 @@ interface Conn {
 }
 
 interface RoomInside {
-  hello(conn: Conn): { t: string; table?: { lines?: string[]; dungeon?: string } };
+  hello(conn: Conn): { t: string; table?: { lines?: string[]; dungeon?: string; home?: string } };
 }
 
 let RoomClass: { prototype: object };
@@ -170,5 +200,11 @@ describe("a room's hello", () => {
     expect(room({ DUNGEON_URL: "https://dungeon.example.test" }).hello(gm).table).toEqual({ dungeon: "https://dungeon.example.test/" });
     expect("table" in room({ DUNGEON_URL: "https://dungeon.example.test" }).hello(player)).toBe(false);
     expect(room({ LOADING_LINES: "One." }).hello(gm).table).toEqual({ lines: ["One."] });
+  });
+
+  it("tells the GM alone the address a home table's links use", () => {
+    const r = room({ PLAIN_HTTP: "home-network", HOME_ADDRESS: "http://192.168.1.20:5230" });
+    expect(r.hello(gm).table).toEqual({ home: "http://192.168.1.20:5230" });
+    for (const c of [player, display]) expect("table" in r.hello(c)).toBe(false);
   });
 });

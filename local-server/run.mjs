@@ -10,28 +10,32 @@
 //   node local-server/run.mjs --data <folder>   where its data goes (settings.mjs says the default)
 //   node local-server/run.mjs --app <folder>    the built app (default: dist, beside this folder)
 //   node local-server/run.mjs --open            open the start page in the browser once it's up
+//   node local-server/run.mjs --setup           choose the GM's password, and who may join, again
 //
-// The first run asks for a GM password and keeps it, with the other settings, in settings.json
-// in the data folder (settings.mjs). Ctrl+C stops it; everything is saved as it goes.
+// The first run asks for a GM password and whether the home network may join, and keeps both,
+// with the other settings, in settings.json in the data folder (settings.mjs). Ctrl+C stops it;
+// everything is saved as it goes.
 
 import { mkdirSync, readFileSync } from "node:fs";
 import { spawn } from "node:child_process";
+import { createSocket } from "node:dgram";
 import { networkInterfaces } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { homeAddresses, serverOptions, untilCron } from "./options.mjs";
-import { SHARES, askForPassword, dataFolder, readSettings, writeSettings } from "./settings.mjs";
+import { SHARES, askForPassword, askForSharing, dataFolder, readSettings, writeSettings } from "./settings.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** How many lines at the top of this file are its help. */
-const HELP_LINES = 15;
+const HELP_LINES = 17;
 
 function args(argv) {
   const out = { open: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--open") out.open = true;
+    else if (a === "--setup") out.setup = true;
     else if (a === "--help" || a === "-h") out.help = true;
     else if (["--port", "--data", "--app", "--share"].includes(a)) {
       if (argv[i + 1] === undefined) throw new Error(`${a} needs something after it. Try --help.`);
@@ -52,6 +56,23 @@ function openInBrowser(url) {
   }
 }
 
+/**
+ * The address this computer reaches the rest of its network from, or null when it's on none.
+ * Nothing is sent: a UDP socket pointed at an address kept for examples only has the system
+ * choose which of this computer's own addresses it would use.
+ */
+function mainAddress() {
+  return new Promise((done) => {
+    const socket = createSocket("udp4");
+    const finish = (address) => {
+      socket.close();
+      done(address);
+    };
+    socket.once("error", () => finish(null));
+    socket.connect(9, "192.0.2.1", () => finish(socket.address().address));
+  });
+}
+
 async function main() {
   const opt = args(process.argv.slice(2));
   if (opt.help) {
@@ -70,13 +91,16 @@ async function main() {
     if (!SHARES.includes(opt.share)) throw new Error(`--share takes ${SHARES.join(" or ")}.`);
     settings.share = opt.share;
   }
-  if (!settings.gmPassword) {
-    settings.gmPassword = await askForPassword(dataDir);
-    // Only what's kept: an option given for this run isn't written down.
-    writeSettings(dataDir, { ...readSettings(dataDir), gmPassword: settings.gmPassword });
+  if (opt.setup || !settings.gmPassword) {
+    // Only what's kept: an option given for this run isn't written down, nor asked about.
+    const kept = readSettings(dataDir);
+    kept.gmPassword = settings.gmPassword = await askForPassword(dataDir);
+    if (opt.share === undefined) kept.share = settings.share = await askForSharing(kept.share);
+    writeSettings(dataDir, kept);
   }
 
-  const { runtime, crons, home } = serverOptions({ appDir, dataDir, settings });
+  const others = settings.share === "home-network" ? homeAddresses(networkInterfaces(), settings.port, await mainAddress()) : [];
+  const { runtime, crons, home } = serverOptions({ appDir, dataDir, settings, address: others[0] });
   const mf = new Miniflare(convertV4MiniflareOptions(runtime));
   let url;
   try {
@@ -90,7 +114,6 @@ async function main() {
   }
 
   const address = `http://localhost:${url.port}`;
-  const others = home ? homeAddresses(networkInterfaces(), url.port) : [];
   console.log(
     [
       "",
@@ -99,7 +122,7 @@ async function main() {
       `  Open:   ${address}`,
       ...(home
         ? others.length
-          ? ["", "  On other devices on your home network, one of:", ...others.map((a) => `          ${a}`), "  (Your firewall may ask whether to allow it. Voice chat only works on this computer: browsers want HTTPS for microphones.)"]
+          ? ["", `  On other devices on your home network${others.length > 1 ? ", the first of these that works" : ""}:`, ...others.map((a) => `          ${a}`), "  (Your firewall may ask whether to allow it. Voice chat only works on this computer: browsers want HTTPS for microphones.)"]
           : ["", "  It's shared with your home network, but this computer has no home-network address just now."]
         : []),
       `  Data:   ${dataDir}`,

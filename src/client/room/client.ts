@@ -65,6 +65,7 @@ import { NO_MAP_LOAD } from "./mapLoading";
 import type { MapLoad } from "./mapLoading";
 import { NO_TABLE_SETTINGS, cleanTableSettings, type TableSettings } from "../../shared/table";
 import { setDungeonUrl } from "../dungeonLink";
+import { setHomeAddress } from "../homeAddress";
 import { voiceLink } from "./voiceLink";
 
 export type ToolId = "select" | "draw" | "erase" | "fog" | "build" | "measure" | "pointer" | "spell";
@@ -972,9 +973,11 @@ export class RoomClient {
         // apply them again on top of the fresh state and send them.
         const replay = this.unacked.filter((u) => u.seq > (msg.lastSeq ?? 0));
         this.unacked = [];
-        // This table's own settings. Dungeon's address is also kept where the links and the bridge read it.
+        // This table's own settings. Dungeon's address is also kept where the links and the bridge read it,
+        // and a home table's where invite links are made (it's only sent to the GM: nobody else's changes).
         const table = cleanTableSettings(msg.table);
         setDungeonUrl(table.dungeon);
+        if (table.home) setHomeAddress(table.home);
         this.store.set({
           status: "open",
           me: msg.you,
