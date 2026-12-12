@@ -2,6 +2,7 @@
 // server, the runtime it runs on, and Node), and from that folder the installer.
 //
 //   node local-server/package.mjs windows          the Windows installer, into installers/
+//   node local-server/package.mjs linux            the Linux one
 //   node local-server/package.mjs windows --keep   and leave the staged folder to look at
 //   node local-server/package.mjs list             what goes in, with sizes and licences
 //
@@ -15,15 +16,21 @@
 // compiled here with the C# compiler that comes with Windows. Nothing is downloaded. The
 // installer isn't signed, so Windows warns before running it; signing needs a certificate in
 // someone's name.
+//
+// Linux: the folder is packed behind a shell script (linux/setup.sh) that unpacks it. It can be
+// made on Windows too: Node for Linux and the runtime's Linux build are fetched for it and
+// checked (linux.mjs). The staged folder can only be run on a Linux computer, so made anywhere
+// else it isn't, and that's said.
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findPrivateWords } from "../scripts/private-words.mjs";
 import { readLocal } from "../scripts/local.mjs";
+import { LINUX_RUNTIME, folderFiles, linuxPieces, selfExtracting, shellText } from "./linux.mjs";
 import { portableConfig } from "./options.mjs";
 import { PRODUCT, stamp } from "./product.mjs";
 import { DATA_FOLDER } from "./settings.mjs";
@@ -232,6 +239,29 @@ export async function icon(to, svg = join(ROOT, "public", "favicon.svg")) {
   writeFileSync(to, Buffer.concat([head, ...images.map((i) => i.data)]));
 }
 
+// ------------------------------------------------------------------ Linux pieces
+
+/** What the Linux scripts are filled in with (setup.sh's SUM and BYTES come when the folder is packed). */
+export function linuxValues(build) {
+  return {
+    NAME: PRODUCT.name,
+    COMMAND: PRODUCT.command,
+    SETUP: PRODUCT.setup,
+    ABOUT: PRODUCT.about,
+    // As settings.mjs's dataFolder() has it on Linux.
+    DATA: DATA_FOLDER.toLowerCase(),
+    VERSION: build.version,
+    LABEL: build.label,
+  };
+}
+
+/** The files in the Linux folder that are programs, and need marking as such when it's packed. */
+export function isLinuxProgram(name) {
+  return name === "node" || name === PRODUCT.command || name === "uninstall.sh" || name === `node_modules/${LINUX_RUNTIME}/bin/workerd`;
+}
+
+// ------------------------------------------------------------------ compiling, on Windows
+
 /** The C# compiler Windows comes with, or why there isn't one. */
 function compiler() {
   const root = process.env.SystemRoot ?? "C:\\Windows";
@@ -278,9 +308,8 @@ function compile(kind, to, { work, values, ico, payload }) {
  * defaults hold. Returns what went in.
  */
 async function stage(system, dist, to, build, work) {
-  if (system !== "windows") throw new Error(`There's no installer for ${system} yet.`);
-  if (process.platform !== "win32") throw new Error("The Windows installer is built on Windows: it takes this computer's Node and the runtime's Windows build.");
-  mkdirSync(to, { recursive: true });
+  if (system === "windows" && process.platform !== "win32") throw new Error("The Windows installer is built on Windows: it takes this computer's Node and the runtime's Windows build.");
+  mkdirSync(join(to, "licenses"), { recursive: true });
 
   // The app. A local password file a build may have copied in never goes along, and the app's
   // description of itself goes without the build tool's notes of where the builder's files were.
@@ -290,19 +319,34 @@ async function stage(system, dist, to, build, work) {
   // The local server.
   mkdirSync(join(to, "local-server"), { recursive: true });
   for (const f of SERVER_FILES) cpSync(join(HERE, f), join(to, "local-server", f));
+  if (existsSync(join(ROOT, "LICENSE"))) cpSync(join(ROOT, "LICENSE"), join(to, system === "windows" ? "LICENSE.txt" : "LICENSE"));
+  else console.warn(`  There's no LICENSE in this checkout yet: ${PRODUCT.name} itself goes out with no licence of its own.`);
 
-  // The runtime, and only what it needs, each package where Node will look for it.
-  const packages = closure(join(ROOT, "node_modules"), "miniflare", NOT_NEEDED);
+  const packages = system === "windows" ? await stageWindows(to, build, work) : await stageLinux(to, build);
+  // What it is, for anyone looking, and for the uninstaller: it removes a folder only if this is in it.
+  writeFileSync(join(to, "installed.json"), `${JSON.stringify({ name: PRODUCT.name, version: build.version, build: build.build }, null, 2)}\n`);
+  return { packages, bytes: sizeOf(to) };
+}
+
+/** The runtime, and only what it needs, each package where Node will look for it. */
+function copyRuntime(to, packages) {
   for (const p of packages) copyPackage(p.dir, join(to, "node_modules", ...p.rel.split("/")));
+}
+
+/** The last lines of either README: what's in the folder that isn't ours. */
+function carried(packages) {
+  return [...packages.map((p) => `  ${p.rel.padEnd(36)} ${p.version.padEnd(22)} ${p.license}`), "Each package's own licence is in its folder under node_modules.", ""];
+}
+
+async function stageWindows(to, build, work) {
+  const packages = closure(join(ROOT, "node_modules"), "miniflare", NOT_NEEDED);
+  copyRuntime(to, packages);
 
   // Node itself, with its licence.
   const nodeDir = dirname(process.execPath);
   cpSync(process.execPath, join(to, "node.exe"));
-  mkdirSync(join(to, "licenses"), { recursive: true });
   if (existsSync(join(nodeDir, "LICENSE"))) cpSync(join(nodeDir, "LICENSE"), join(to, "licenses", "node-LICENSE.txt"));
   else console.warn("  Node's LICENSE wasn't found beside node.exe: add it before handing this on.");
-  if (existsSync(join(ROOT, "LICENSE"))) cpSync(join(ROOT, "LICENSE"), join(to, "LICENSE.txt"));
-  else console.warn(`  There's no LICENSE in this checkout yet: ${PRODUCT.name} itself goes out with no licence of its own.`);
 
   const values = windowsValues(build);
   writeFileSync(join(to, `${PRODUCT.name}.cmd`), windowsText(fill(readFileSync(join(HERE, "windows", "launch.cmd"), "utf8"), values), "launch.cmd"));
@@ -329,14 +373,61 @@ async function stage(system, dist, to, build, work) {
     "",
     "What's in this folder that isn't ours, and on what terms:",
     "  node.exe             Node.js (licenses\\node-LICENSE.txt)",
-    ...packages.map((p) => `  ${p.rel.padEnd(36)} ${p.version.padEnd(22)} ${p.license}`),
-    "Each package's own licence is in its folder under node_modules.",
-    "",
+    ...carried(packages),
   ];
   writeFileSync(join(to, "README.txt"), windowsText(lines.join("\n"), "README.txt"));
-  // What it is, for anyone looking, and for the uninstaller: it removes a folder only if this is in it.
-  writeFileSync(join(to, "installed.json"), `${JSON.stringify({ name: PRODUCT.name, version: build.version, build: build.build }, null, 2)}\n`);
-  return { packages, bytes: sizeOf(to) };
+  return packages;
+}
+
+async function stageLinux(to, build) {
+  // The same packages as here, with this system's build of the runtime left out and Linux's put in.
+  const here = closure(join(ROOT, "node_modules"), "miniflare", NOT_NEEDED).filter((p) => !p.name.startsWith("@cloudflare/workerd-"));
+  copyRuntime(to, here);
+  const lock = JSON.parse(readFileSync(join(ROOT, "package-lock.json"), "utf8"));
+  const pieces = await linuxPieces({ folder: join(ROOT, "installers", "downloads"), lock, installed: here.find((p) => p.name === "workerd")?.version });
+  for (const f of pieces.runtime.files) {
+    const name = basename(f.name);
+    if (SKIP_FILE.test(name) && !KEEP_FILE.test(name)) continue;
+    const at = join(to, "node_modules", ...LINUX_RUNTIME.split("/"), ...f.name.split("/"));
+    mkdirSync(dirname(at), { recursive: true });
+    writeFileSync(at, f.data);
+  }
+  const packages = [...here, { rel: LINUX_RUNTIME, name: LINUX_RUNTIME, version: pieces.runtime.version, license: "Apache-2.0" }].sort((a, b) => (a.rel < b.rel ? -1 : 1));
+
+  writeFileSync(join(to, "node"), pieces.node);
+  writeFileSync(join(to, "licenses", "node-LICENSE.txt"), pieces.nodeLicence);
+  cpSync(join(ROOT, "public", "favicon.svg"), join(to, `${PRODUCT.command}.svg`));
+  const values = linuxValues(build);
+  const script = (file) => shellText(fill(readFileSync(join(HERE, "linux", file), "utf8"), values), file);
+  writeFileSync(join(to, PRODUCT.command), script("launch.sh"));
+  writeFileSync(join(to, "uninstall.sh"), script("uninstall.sh"));
+
+  const lines = [
+    `${PRODUCT.name} ${build.label}`,
+    PRODUCT.about,
+    "",
+    `Start it from your applications menu, or with the command ${PRODUCT.command}. The terminal it runs in`,
+    "is the server: it shows the address to open, and Ctrl+C there stops it.",
+    "",
+    "The first time, it asks you to choose the GM's password. Your rooms, pictures and settings",
+    `are kept apart from the program, in ~/.local/share/${values.DATA}: copy that folder to back them up.`,
+    "",
+    "Only this computer can open it unless you share it with your home network:",
+    `  ${PRODUCT.command} --share home-network`,
+    'or set "share": "home-network" in settings.json in that data folder. Other devices then use',
+    "the address it shows. That is plain HTTP, private only as far as your network is, and voice",
+    "chat works only on this computer (browsers want HTTPS for microphones).",
+    "",
+    "To remove it, run uninstall.sh in this folder.",
+    "",
+    "What's in this folder that isn't ours, and on what terms:",
+    "  node                 Node.js (licenses/node-LICENSE.txt)",
+    ...carried(packages),
+  ];
+  writeFileSync(join(to, "README.txt"), shellText(lines.join("\n"), "README.txt"));
+  // Windows has no such mark; what's packed gets it from isLinuxProgram() either way.
+  if (process.platform !== "win32") for (const f of folderFiles(to, isLinuxProgram)) if (f.run) chmodSync(join(to, ...f.name.split("/")), 0o755);
+  return packages;
 }
 
 // ------------------------------------------------------------------ nothing of the builder's goes along
@@ -384,7 +475,7 @@ export function builderTraces(bytes, home = homedir(), user = userInfo().usernam
  * Throws with where, so nothing is packed.
  */
 export function checkNothingPrivate(folder, extra = []) {
-  const files = ownFiles(folder).filter((f) => f !== "node.exe");
+  const files = ownFiles(folder).filter((f) => f !== "node.exe" && f !== "node");
   const problems = [];
   for (const f of files) for (const trace of builderTraces(readFileSync(join(folder, f)))) problems.push(`${f} has this computer's folder in it (${trace})`);
   for (const f of extra) for (const trace of builderTraces(readFileSync(f))) problems.push(`${basename(f)} has this computer's folder in it (${trace})`);
@@ -420,7 +511,7 @@ function killTree(child) {
  * checkout, so it can't borrow a package from here), and asks it who it is. Throws with what
  * it said if it doesn't come up.
  */
-export async function proveItRuns(folder, launcher = join(folder, "node.exe")) {
+export async function proveItRuns(folder, launcher = join(folder, process.platform === "win32" ? "node.exe" : "node")) {
   const data = mkdtempSync(join(tmpdir(), "tabletop-check-"));
   const port = await freePort();
   // A password for this check alone, gone with the folder.
@@ -469,6 +560,19 @@ function windowsInstaller(folder, out, build, work) {
   return target;
 }
 
+// ------------------------------------------------------------------ Linux: the installer
+
+function linuxInstaller(folder, out, build) {
+  console.log("Packing the folder behind the installer's script…");
+  const values = linuxValues(build);
+  const script = (more) => shellText(fill(readFileSync(join(HERE, "linux", "setup.sh"), "utf8"), { ...values, ...more }), "setup.sh");
+  const made = selfExtracting(folderFiles(folder, isLinuxProgram), script, Math.floor(Date.now() / 1000));
+  mkdirSync(out, { recursive: true });
+  const target = join(out, `${PRODUCT.setup}-${build.version}-linux-x64.sh`);
+  writeFileSync(target, made, { mode: 0o755 });
+  return target;
+}
+
 // ------------------------------------------------------------------ the command
 
 const mb = (n) => `${(n / 1048576).toFixed(1)} MB`;
@@ -486,8 +590,8 @@ async function main() {
     console.log(`${mb(total).padStart(9)}  in ${packages.length} packages, and Node itself (${mb(statSync(process.execPath).size)}). Left out: ${NOT_NEEDED.join(", ")}.`);
     return;
   }
-  if (what !== "windows") {
-    console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split(/\r?\n/).slice(0, 6).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+  if (what !== "windows" && what !== "linux") {
+    console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split(/\r?\n/).slice(0, 7).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
     process.exit(what ? 1 : 0);
   }
   const keep = rest.includes("--keep");
@@ -507,14 +611,18 @@ async function main() {
     console.log(`  ${packages.length} packages, ${mb(bytes)} in all.`);
     const checked = checkNothingPrivate(folder);
     console.log(`  Nothing of this computer's in its ${checked.files} own files${checked.words ? `, and none of the ${checked.words} private words` : ""}.`);
-    console.log("Running it by itself, to be sure it does…");
-    await proveItRuns(folder);
-    console.log("  It runs.");
-    const installer = windowsInstaller(folder, out, build, scratch);
+    const runsHere = process.platform === (what === "windows" ? "win32" : "linux");
+    if (runsHere) {
+      console.log("Running it by itself, to be sure it does…");
+      await proveItRuns(folder);
+      console.log("  It runs.");
+    }
+    const installer = what === "windows" ? windowsInstaller(folder, out, build, scratch) : linuxInstaller(folder, out, build);
     // The installer's own program too (what it carries was checked above, before it was zipped).
     const traces = builderTraces(readFileSync(installer).subarray(0, 4 << 20));
     if (traces.length) throw new Error(`The installer has this computer's folder in it (${traces.join(", ")}).`);
-    console.log(`\n${installer}\n  ${mb(statSync(installer).size)}, ${PRODUCT.name} ${build.label}. Not signed: Windows will warn before running it.`);
+    console.log(`\n${installer}\n  ${mb(statSync(installer).size)}, ${PRODUCT.name} ${build.label}. ${what === "windows" ? "Not signed: Windows will warn before running it." : `To install it: sh ${basename(installer)}`}`);
+    if (!runsHere) console.log("  NOT run here: only a Linux computer can. Install it on one, and start it, before handing it on.");
     if (keep) console.log(`The staged folder is kept at ${folder}`);
   } finally {
     if (!keep) rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 400 });

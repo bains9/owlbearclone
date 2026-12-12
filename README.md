@@ -288,6 +288,16 @@ the app built with `LOCAL_SETTINGS=none`, checked for anything of one table's ow
 builder's computer before it's packed, and run once by itself (`local-server/package.mjs`). It isn't
 signed, so Windows warns before running it.
 
+**An installer for Linux.** `npm run installer:linux` makes `installers/Tabletop-Setup-<date>-linux-x64.sh`,
+for 64-bit Intel and AMD computers. Run it with `sh`, as yourself and not with sudo: it installs for one
+person in `~/.local/lib/tabletop`, with the command `tabletop` in `~/.local/bin` and an entry in the
+applications menu; `uninstall.sh` there removes it and leaves the data folder. It's a shell script
+(`local-server/linux/setup.sh`) with the folder packed behind it, and can be made on Windows too. Two
+things are fetched the first time and kept in `installers/downloads/`: Node for Linux from nodejs.org,
+checked against the checksum listed there, and the runtime's Linux build from npm, checked against
+`package-lock.json` (`local-server/linux.mjs`). Made on anything but Linux it hasn't been run, and it says
+so: install it on a Linux computer and start it before handing it on.
+
 ## Google sign-in
 
 1. In Google Cloud Console, create a project, set up the OAuth consent screen (Google Auth Platform:

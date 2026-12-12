@@ -5,6 +5,8 @@
 
 export const PRODUCT = {
   name: "Tabletop",
+  /** The command that starts it on Linux, and its folder's name there. */
+  command: "tabletop",
   /** The installer's file name, before its version. */
   setup: "Tabletop-Setup",
   about: "A virtual tabletop for your game group, running on your own computer.",
