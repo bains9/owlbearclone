@@ -24,6 +24,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { homeAddresses, serverOptions, untilCron } from "./options.mjs";
+import { listenOnlyHere } from "./private.mjs";
 import { SHARES, askForPassword, askForSharing, dataFolder, readSettings, writeSettings } from "./settings.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -101,6 +102,7 @@ async function main() {
 
   const others = settings.share === "home-network" ? homeAddresses(networkInterfaces(), settings.port, await mainAddress()) : [];
   const { runtime, crons, home } = serverOptions({ appDir, dataDir, settings, address: others[0] });
+  listenOnlyHere();
   const mf = new Miniflare(convertV4MiniflareOptions(runtime));
   let url;
   try {
@@ -122,7 +124,7 @@ async function main() {
       `  Open:   ${address}`,
       ...(home
         ? others.length
-          ? ["", `  On other devices on your home network${others.length > 1 ? ", the first of these that works" : ""}:`, ...others.map((a) => `          ${a}`), "  (Your firewall may ask whether to allow it. Voice chat only works on this computer: browsers want HTTPS for microphones.)"]
+          ? ["", `  On other devices on your home network${others.length > 1 ? ", the first of these that works" : ""}:`, ...others.map((a) => `          ${a}`), "  (Your firewall may ask about \"workerd\", the program that runs it: allow it, or they can't connect. Voice chat only works on this computer: browsers want HTTPS for microphones.)"]
           : ["", "  It's shared with your home network, but this computer has no home-network address just now."]
         : []),
       `  Data:   ${dataDir}`,

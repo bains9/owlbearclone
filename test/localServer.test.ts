@@ -51,6 +51,11 @@ interface SettingsModule {
 
 // The local server is plain .mjs: imported by a path tsc doesn't follow.
 const options = (await import(/* @vite-ignore */ "../local-server/" + "options.mjs")) as Options;
+const priv = (await import(/* @vite-ignore */ "../local-server/" + "private.mjs")) as { onlyHere(args: unknown[]): unknown[]; listenOnlyHere(): void };
+const net = (await import(/* @vite-ignore */ "node:" + "net")) as { Server: { prototype: object } };
+const http = (await import(/* @vite-ignore */ "node:" + "http")) as {
+  createServer(f: () => void): { listen(port: number, host: string, done: () => void): void; close(done: () => void): void; address(): { address: string; port: number } };
+};
 const settingsOf = (await import(/* @vite-ignore */ "../local-server/" + "settings.mjs")) as SettingsModule;
 
 const fs = (await import(/* @vite-ignore */ "node:" + "fs")) as {
@@ -237,6 +242,58 @@ describe("the local server's options", () => {
     expect(options.homeAddresses(virtual, 5230)).toEqual(["http://192.168.1.20:5230", "http://10.0.0.7:5230", "http://172.18.208.1:5230"]);
     expect(options.homeAddresses(virtual, 5230, "10.0.0.7")[0]).toBe("http://10.0.0.7:5230");
     expect(options.homeAddresses(virtual, 5230, "25.1.2.3")).toEqual(options.homeAddresses(virtual, 5230));
+  });
+});
+
+describe("the launcher's own process", () => {
+  const cb = () => undefined;
+
+  it("listens on this computer alone, however a server in it is opened", () => {
+    // As miniflare opens its helper server when the app is shared with the home network.
+    expect(priv.onlyHere([0, "0.0.0.0", cb])).toEqual([0, "127.0.0.1", cb]);
+    expect(priv.onlyHere([0, "::", cb])).toEqual([0, "127.0.0.1", cb]);
+    expect(priv.onlyHere([8080])).toEqual([8080, "127.0.0.1"]);
+    expect(priv.onlyHere(["8080", cb])).toEqual(["8080", "127.0.0.1", cb]);
+    expect(priv.onlyHere([8080, undefined, cb])).toEqual([8080, "127.0.0.1", cb]);
+    expect(priv.onlyHere([8080, 511, cb])).toEqual([8080, "127.0.0.1", 511, cb]);
+    expect(priv.onlyHere([8080, "0.0.0.0", 511, cb])).toEqual([8080, "127.0.0.1", 511, cb]);
+    expect(priv.onlyHere([])).toEqual([0, "127.0.0.1"]);
+    expect(priv.onlyHere([cb])).toEqual([0, "127.0.0.1", cb]);
+    expect(priv.onlyHere([{ port: 0, host: "0.0.0.0", backlog: 5 }, cb])).toEqual([{ port: 0, host: "127.0.0.1", backlog: 5 }, cb]);
+    // A pipe has no address to change.
+    for (const pipe of [["\\\\.\\pipe\\x", cb], [{ path: "/tmp/x.sock" }, cb], [{ fd: 3 }]]) expect(priv.onlyHere(pipe)).toEqual(pipe);
+  });
+
+  it("does so for a real server", async () => {
+    const prototype = net.Server.prototype as { listen: unknown };
+    const before = prototype.listen;
+    try {
+      priv.listenOnlyHere();
+      const once = prototype.listen;
+      priv.listenOnlyHere();
+      expect(prototype.listen).toBe(once);
+      const server = http.createServer(() => undefined);
+      await new Promise<void>((done) => server.listen(0, "0.0.0.0", done));
+      const at = server.address();
+      await new Promise<void>((done) => server.close(() => done()));
+      expect(at.address).toBe("127.0.0.1");
+      expect(at.port).toBeGreaterThan(0);
+    } finally {
+      prototype.listen = before;
+    }
+  });
+
+  it("is set up before the runtime is started, and goes into the installers", () => {
+    const run = fs.readFileSync(new URL("../local-server/run.mjs", import.meta.url), "utf8");
+    expect(run.indexOf("  listenOnlyHere();")).toBeGreaterThan(0);
+    expect(run.indexOf("  listenOnlyHere();")).toBeLessThan(run.indexOf("new Miniflare("));
+    // Everything the launcher imports from beside it is packaged with it.
+    const packed = /SERVER_FILES = (\[[^\]]*\])/.exec(fs.readFileSync(new URL("../local-server/package.mjs", import.meta.url), "utf8"));
+    const files = JSON.parse(packed![1]) as string[];
+    for (const file of files) {
+      const source = fs.readFileSync(new URL(`../local-server/${file}`, import.meta.url), "utf8");
+      for (const m of source.matchAll(/from "\.\/([^"]+)"/g)) expect(files, `${file} imports ${m[1]}`).toContain(m[1]);
+    }
   });
 });
 

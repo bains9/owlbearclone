@@ -39,7 +39,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..");
 
 /** The local server's own files that go in (beside this script). */
-export const SERVER_FILES = ["run.mjs", "options.mjs", "settings.mjs"];
+export const SERVER_FILES = ["run.mjs", "options.mjs", "private.mjs", "settings.mjs"];
 
 /**
  * Packages the runtime lists but the app never reaches: sharp (and the image library it
@@ -364,9 +364,9 @@ async function stageWindows(to, build, work) {
     `are kept apart from the program, in %LOCALAPPDATA%\\${DATA_FOLDER}: copy that folder to back them up.`,
     "",
     "It also asks whether your home network may join. If it may, other devices use the address the",
-    "window shows, and Windows may ask whether to allow it through the firewall. That is plain HTTP,",
-    "private only as far as your network is, and voice chat works only on this computer (browsers",
-    "want HTTPS for microphones).",
+    "window shows, and Windows may ask whether to let \"workerd\", the program that runs the table,",
+    "through the firewall. That is plain HTTP, private only as far as your network is, and voice",
+    "chat works only on this computer (browsers want HTTPS for microphones).",
     "",
     "To answer both again, or if the password is forgotten, run this in this folder:",
     `  ${PRODUCT.name}.cmd --setup`,
