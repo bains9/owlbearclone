@@ -277,6 +277,24 @@ tunnel, or a certificate of your own.
 
 miniflare is made for development rather than heavy use. That's fine for a game group at home, but
 keep backups: copy the data folder with the server stopped, or set up the Google Drive backups.
+`miniflare` is a dependency in its own name (the build tools bring one of their own), at a version
+where two apps with pages of their own can run side by side.
+
+**Dungeon beside it.** With a built Dungeon (the map maker, a project of its own) in `dist-dungeon/`,
+the local server runs it too: at the port after the app's (5231; `--dungeon-port`, or `"dungeonPort"`
+in `settings.json`), signed in to through the app exactly as on a deployed table, its maps in the same
+data folder, and the app's backups take them. Neither is given the other's address, only its port
+(`DUNGEON_PORT` here, `TABLE_PORT` there): both are the same computer, by whatever name a browser
+reached it, so it works at localhost and from another device in the house alike
+(`src/shared/table.ts`, `dungeonAddress`). `node local-server/package.mjs dungeon --dungeon <its checkout>`
+builds it there for `npm run local` (or set `DUNGEON_DIR`); nothing in Dungeon's checkout is touched.
+`npm run smoke` against such a server tries Dungeon from end to end as well.
+
+**The guide knows.** A table run this way says so (`local` in `/api/me`, from the local server's
+`LOCAL_SERVER`), and the guide then shows two more chapters, **Tabletop on your own computer** and
+**On your own computer: when something goes wrong**, with a part in the chapters they touch
+(`only: "own-computer"` in `src/client/guide.ts`). `test/ownComputerGuide.test.ts` checks every
+button, option, setting, folder and message they name against the code.
 
 **An installer for Windows.** `npm run installer:windows` makes `installers/Tabletop-Setup-<date>.exe`
 (about 70 MB): the app, the local server, the runtime and Node in one file. It installs for one
@@ -297,6 +315,31 @@ things are fetched the first time and kept in `installers/downloads/`: Node for 
 checked against the checksum listed there, and the runtime's Linux build from npm, checked against
 `package-lock.json` (`local-server/linux.mjs`). Made on anything but Linux it hasn't been run, and it says
 so: install it on a Linux computer and start it before handing it on.
+
+Both installers carry Dungeon when there's a checkout of it to build from (`--dungeon <folder>`, or
+`DUNGEON_DIR`; `--no-dungeon` for the app alone), built without the settings that say where one
+table's Dungeon is served. `--as <Name>` makes one under another name, to try beside a real copy
+(with `TABLETOP_DATA` naming another data folder, and `BROWSER=none` to leave the browser alone).
+
+**Updates.** A copy can find a newer version and put it in (`local-server/update.mjs`). It asks when
+it starts, says so in its window with what's new, and the GM types `u` there (or starts it with
+`--update`): the installer is fetched into the data folder, checked, and run by the script that
+started the launcher, which then starts the new version in the same window. A copy believes only a
+feed signed with its publisher's key (Ed25519), takes nothing that isn't newer than itself, and runs
+only the bytes the signed feed names; `"updates": "off"` in `settings.json` stops it asking. Where a
+copy looks and the key it checks with are the builder's own, in `local.jsonc`'s `"updates"`, never in
+the code: a copy built without them never looks anywhere.
+
+```bash
+node local-server/release.mjs keys --out <a safe file>   # once: makes the pair of keys
+npm run release -- --notes "What's new, in a line"       # builds both, signs the feed, uploads all three
+npm run release -- --dry-run                             # builds and signs; uploads nothing
+```
+
+`release.mjs` puts the two installers and `latest.json` in an R2 bucket under a channel's folder
+(`stable` unless `--channel` says another, which is how a release is tried out first), the feed last,
+then asks for it back as a copy would. Keep the private key safe and backed up: without it no copy
+out there takes another update.
 
 ## Google sign-in
 

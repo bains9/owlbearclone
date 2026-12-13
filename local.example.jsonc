@@ -39,5 +39,15 @@
     // With Dungeon's code on this computer: where it is, so its drawing library can be copied in
     // (scripts/sync-dungeon-library.mjs) and the copies checked against it.
     // "DUNGEON_DIR": "/path/to/dungeon",
-  }
+  },
+
+  // Only if you publish the app people install on their own computers (the README's "Updates"):
+  // where new versions go and are looked for, and the key they're signed with. Copies you
+  // build carry "base" and "publicKey"; "keyFile" is the private half, which stays with you.
+  // "updates": {
+  //   "base": "<the public address of your bucket, ending in a slash>",
+  //   "bucket": "my-updates",
+  //   "publicKey": "<as `node local-server/release.mjs keys` gives it>",
+  //   "keyFile": "/somewhere/safe/update-key.pem"
+  // }
 }

@@ -15,7 +15,8 @@
     "check:private": "node scripts/private-words.mjs",
     "local": "npm run build && node local-server/run.mjs",
     "installer:windows": "node local-server/package.mjs windows",
-    "installer:linux": "node local-server/package.mjs linux"
+    "installer:linux": "node local-server/package.mjs linux",
+    "release": "node local-server/release.mjs"
   },
   "dependencies": {
     "@3d-dice/dice-box-threejs": "^0.0.12",
