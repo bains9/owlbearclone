@@ -41,6 +41,7 @@ import { LevelBar } from "./LevelBar";
 import { PartyBar } from "./PartyBar";
 import { LightBar } from "./LightBar";
 import { CardDock, SelectionBar } from "./SelectionBar";
+import { MoveMapDialog } from "./MoveMap";
 import { MoveRoomDialog } from "./MoveRoom";
 import { SettingsPanel } from "./SettingsPanel";
 import { SoundHeldNotice, SoundHost, SoundPanel } from "./SoundPanel";
@@ -337,11 +338,12 @@ function RoomShell() {
             <SoundHost />
             <SoundHeldNotice />
           </Guard>
-          <Guard name="a dialog" retry={(s) => `${!!s.textPrompt} ${!!s.mapImport} ${!!s.attachDD} ${!!s.moveRoom}`}>
+          <Guard name="a dialog" retry={(s) => `${!!s.textPrompt} ${!!s.mapImport} ${!!s.attachDD} ${!!s.moveRoom} ${!!s.moveMap}`}>
             <NoteDialog />
             <MapImportDialog />
             <AttachDDDialog />
             <MoveRoomDialog />
+            <MoveMapDialog />
           </Guard>
           {status === "reconnecting" && (
             <div class="reconnecting">

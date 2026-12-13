@@ -39,8 +39,27 @@ export const GUIDE: GuideSection[] = [
     "id": "whats-new",
     "title": "What's new",
     "audience": "everyone",
-    "intro": "What's changed in Tabletop, newest first. The latest updates came out on 6 December 2026. If a Tabletop page shows **Update: Reload** in its top bar, click it to get the newest version.",
+    "intro": "What's changed in Tabletop, newest first. The latest updates came out on 12 December 2026. If a Tabletop page shows **Update: Reload** in its top bar, click it to get the newest version.",
     "parts": [
+      {
+        "title": "GM: move a map to another room (12 December 2026)",
+        "steps": [
+          "Open **Scenes** and click **Move to another room** on the map's row (the open door).",
+          "Choose the **Room** and click **Move**.",
+          "The map arrives there as a new scene, after that room's own, with everything on it: its picture, its map data from Dungeon, its grid, fog, lighting and walls, what the party has explored, its drawings and notes, and every token with its picture, stats and HP. It leaves this room.",
+          "The window says where it went, such as \"“Coast” moved to “Northreach”\". Click **Open** and the room's name to go there and look at it."
+        ],
+        "notes": [
+          "Until now only tokens could go from one room to another. A map had to be saved with **Download backup** and brought back with **Restore…**, which brings every scene of the room and leaves the tokens' stats behind.",
+          "Players in that room don't see it until you click **Show to players** on it.",
+          "Nothing leaves this room until the other room has all of it. If anything goes wrong on the way, nothing moves, and the window says why.",
+          "A map players are on doesn't move, and the window says so: show them another map first. A room's only map can go.",
+          "Tick **Leave a copy here** to copy it instead. The map stays in this room too, and the two are separate from then on.",
+          "A map with levels goes with all of them, unless you untick the box that names them.",
+          "In **Scenes**, a row with five buttons or more now puts them under the scene's name, so the name stays readable.",
+          "See **Move a map to another room** in **Scenes**."
+        ]
+      },
       {
         "title": "Weather: a warm and a cold temperate region (6 December 2026)",
         "steps": [
@@ -1689,7 +1708,8 @@ export const GUIDE: GuideSection[] = [
           "Once they're there, they leave this room: its map and its initiative list. **Undo** can't bring them back here; to bring them back, move them back the same way.",
           "Only your own tokens move. Characters' tokens stay, because their players would be left here without them: put characters in the other room from its **Party**, at the top of **Tokens & images**. Tokens players put down stay theirs, in this room, and a compass stays with its map. With some of those selected too, the rest move and the window says who stays.",
           "Nobody's view changes: nobody goes with them. Anyone on that map sees them arrive, unless they're hidden.",
-          "To take everyone, people and all, to another room instead, see **Move everyone to another room** in **Room settings**."
+          "To take everyone, people and all, to another room instead, see **Move everyone to another room** in **Room settings**.",
+          "To move a whole map with everything on it, see **Move a map to another room** in **Scenes**."
         ]
       },
       {
@@ -3877,6 +3897,30 @@ export const GUIDE: GuideSection[] = [
         ]
       },
       {
+        "title": "Move a map to another room",
+        "steps": [
+          "Open **Scenes**.",
+          "Click the open door on the map's row (**Move to another room**).",
+          "Under **Room**, choose one of your other rooms.",
+          "Click **Move**.",
+          "When the window says where it went, click **Open** and the room's name to go there and look at it, or **Close** to stay here."
+        ],
+        "notes": [
+          "It arrives as a new scene at the bottom of that room's list. Nobody there sees it until you click **Show to players** on it.",
+          "Everything on it goes with it: the map's picture, its map data from Dungeon and its link to Dungeon (so **Update from Dungeon** still works there), its grid, background, season and weather, the fog, lighting and walls, what the party has explored, drawings and notes, built floors, walls and objects, compasses, and every token, whoever put it down, with its picture, its stats and HP, the campaign note it's linked to and the spells on it.",
+          "Characters' tokens and tokens players put down go too, because the map they stand on is leaving. That's why a map players are on doesn't move.",
+          "Nothing leaves this room until the other room has all of it. If something goes wrong on the way (that room is full, say, or has as many scenes as a room can hold), nothing moves, and the window says why.",
+          "A map players see doesn't move, nor one you've sent someone to on their own: the window says \"Players see\" and the map's name. Show them another map first (**Show to players** on its row), or bring them back to the party. A room's only map can go: its players then have no map, as when you delete it.",
+          "To copy it instead, tick **Leave a copy here**; the button then says **Copy**. The map stays in this room, players on it or not, and the copy is a map of its own from then on: changing one doesn't change the other.",
+          "A map with levels goes with all its levels, and they're still one map there. To move just the level you clicked, untick the box that names them, such as \"All 3 levels of “Keep”\".",
+          "Its pictures are copied to that room first, which can take a moment for a big map: the window counts them. They stay in this room too, as a deleted scene's do: use them again from **Uploaded maps**, or delete them under **Maps** in **Tokens & images**.",
+          "A token's place in **Initiative** doesn't go with it: initiative belongs to the room.",
+          "**Undo** can't bring it back here. To bring it back, move it back the same way.",
+          "In a room that measures in metres, a map measured in feet comes in switched to metres (5 ft becomes 1.5 m), as a restored scene does.",
+          "To move a few tokens and leave the map, see **GM: move tokens to another room** in **Tokens**."
+        ]
+      },
+      {
         "title": "Delete a scene",
         "steps": [
           "Open **Scenes**.",
@@ -4760,7 +4804,8 @@ export const GUIDE: GuideSection[] = [
           "Each person sees \"The GM moved the game to\" and the room's name.",
           "Table displays stay where they are: open the new room's display link on them.",
           "The list shows your other rooms. If there aren't any, make one on the start page first.",
-          "To move some tokens there and leave everyone here, see **GM: move tokens to another room** in **Tokens**."
+          "To move some tokens there and leave everyone here, see **GM: move tokens to another room** in **Tokens**.",
+          "To move a map there, see **Move a map to another room** in **Scenes**."
         ]
       },
       {
@@ -4795,7 +4840,8 @@ export const GUIDE: GuideSection[] = [
           "A room can hold at most 100 scenes. Once it's full, any more scenes from the backup are refused with \"A room can hold at most 100 scenes.\"",
           "If the room runs out of space for images, the restore stops with \"This room has as many images as it can hold. Delete some first.\"",
           "If the file isn't a Tabletop backup, you see a message such as \"That isn't a Tabletop backup (no room.json).\"",
-          "**Restore…** only takes backups made by Tabletop. To bring in an Owlbear Rodeo backup (.ob2), use **New scene** in the **Scenes** panel instead."
+          "**Restore…** only takes backups made by Tabletop. To bring in an Owlbear Rodeo backup (.ob2), use **New scene** in the **Scenes** panel instead.",
+          "To take one map to another of your rooms, with its tokens' stats and HP, there's no need for a backup: see **Move a map to another room** in **Scenes**."
         ]
       },
       {

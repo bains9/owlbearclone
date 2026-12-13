@@ -10,6 +10,7 @@
 import { canSeeMessage } from "../shared/chat";
 import { carried, partyLanding } from "../shared/landing";
 import { MAX_MOVE, MOVED_AWAY, canChangeRoom, samePicture, type MoveArrival, type MoveBundle, type RoomMap } from "../shared/roomMove";
+import { MAX_MOVE_BYTES, MAX_MOVE_MAPS, mapHeld, regroupFor, rehomeMaps, sameFile, stampOf, type ExploredRow, type MapArrival, type MapBundle, type MapPlan } from "../shared/mapMove";
 import { sanitizeTokenStats, type TokenStats } from "../shared/tokenStats";
 import { openJson, sealJson } from "./seal";
 import { pack, readTables, unpack, writeRows, type Packed } from "./snapshot";
@@ -23,7 +24,7 @@ import { randomId } from "../shared/ids";
 import { PROBLEM_LIMITS, addProblem } from "../shared/problems";
 import type { Problem } from "../shared/problems";
 import { hasWallTypes, hasWindows, isDungeonStamp, looksLikeTerrainId, stampsOnGrid } from "../shared/terrain";
-import { defaultGrid, switchUnits } from "../shared/units";
+import { defaultGrid, isMetric, switchUnits } from "../shared/units";
 import { BUILD_ID } from "../shared/build";
 import { INITIATIVE_MAX, poseResize } from "../shared/characters";
 import { applyInitOp } from "../shared/initiative";
@@ -814,6 +815,248 @@ export class Room extends DurableObject<Env> {
     return gone.size;
   }
 
+  // ------------------------------------------------ maps moving to another room (shared/mapMove.ts)
+
+  /**
+   * The scenes a move (or with `keep`, a copy) is asked for, each once; or why it can't be: one of
+   * them isn't here any more, or (a move) players are on one (mapHeld).
+   */
+  private scenesToMove(ids: readonly string[], keep: boolean): Scene[] | { error: string } {
+    if (!this.info) return { error: "This room isn't there any more." };
+    const wanted = [...new Set(ids)].slice(0, MAX_MOVE_MAPS);
+    const scenes = wanted.map((id) => this.scenes.get(id)).filter((s): s is Scene => !!s);
+    if (!scenes.length) return { error: "That map isn't in this room any more." };
+    if (scenes.length < wanted.length) return { error: "Some of those maps aren't in this room any more." };
+    const held = keep ? null : mapHeld(scenes, this.scenes.size, this.activeSceneId, [...this.placed.values()]);
+    return held ? { error: held } : scenes;
+  }
+
+  /** The pictures these scenes use, as this room has them: their maps', their map data, and their tokens'. */
+  private picturesOf(scenes: readonly Scene[]): Asset[] {
+    const on = new Set(scenes.map((s) => s.id));
+    const ids = new Set<string>();
+    for (const s of scenes) {
+      if (s.mapAssetId) ids.add(s.mapAssetId);
+      if (s.mapData) ids.add(s.mapData.assetId);
+    }
+    for (const i of this.items.values()) if (i.kind === "token" && i.assetId && on.has(i.sceneId)) ids.add(i.assetId);
+    return [...ids].map((id) => this.assets.get(id)).filter((a): a is Asset => !!a);
+  }
+
+  /**
+   * Everything of these scenes that a move carries but their pictures, in a set order (by id), and
+   * the stamp that stands for it all (stampOf): the same again while nothing of it has changed.
+   */
+  private gather(scenes: readonly Scene[]): Omit<MapBundle, "assets"> & { bytes: number } {
+    const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    const sorted = [...scenes].sort(byId);
+    const on = new Set(sorted.map((s) => s.id));
+    const items = [...this.items.values()].filter((i) => on.has(i.sceneId)).sort(byId);
+    const stats: MapBundle["stats"] = {};
+    const notes: MapBundle["notes"] = {};
+    for (const i of items) {
+      if (i.kind !== "token") continue;
+      const s = this.tokenStats.get(i.id);
+      if (s) stats[i.id] = s;
+      const n = this.tokenNotes[i.id];
+      if (n) notes[i.id] = n;
+    }
+    const explored: ExploredRow[] = [];
+    for (const s of sorted) {
+      const rows = this.sql.exec<{ who: string; key: string; bits: string; lit: string | null }>(`SELECT who, key, bits, lit FROM explored_maps WHERE scene_id = ? ORDER BY who`, s.id);
+      for (const r of rows) explored.push({ sceneId: s.id, who: r.who, key: r.key, bits: r.bits, ...(r.lit !== null ? { lit: r.lit } : {}) });
+    }
+    const parts = [...sorted.map((s) => JSON.stringify(s)), ...items.map((i) => JSON.stringify(i)), JSON.stringify(stats), JSON.stringify(notes), ...explored.map((e) => JSON.stringify(e))];
+    return { scenes: sorted, items, stats, notes, explored, stamp: stampOf(parts), bytes: parts.reduce((n, p) => n + p.length, 0) };
+  }
+
+  /**
+   * GM: what moving these maps to another room (or with `keep`, copying them) would take: their
+   * names, and the pictures they use, for the Worker to copy there first; or why they can't go.
+   */
+  mapPlan(ids: string[], keep: boolean): MapPlan | { error: string } {
+    const scenes = this.scenesToMove(ids, keep);
+    if ("error" in scenes) return scenes;
+    return { maps: scenes.map((s) => ({ id: s.id, name: s.name })), assets: this.picturesOf(scenes) };
+  }
+
+  /**
+   * GM: maps leaving for another room (or with `keep`, copied to it), and all that goes with them,
+   * read but not taken out (removeScenes does that, once the other room has them): the scenes,
+   * everything on them whoever's it is, their tokens' stats and notes' links, and what the party
+   * has explored of them. Or why they can't go.
+   */
+  exportScenes(ids: string[], keep: boolean): MapBundle | { error: string } {
+    const scenes = this.scenesToMove(ids, keep);
+    if ("error" in scenes) return scenes;
+    const { bytes, ...all } = this.gather(scenes);
+    if (bytes > MAX_MOVE_BYTES) return { error: "That's more than one move can carry: move its levels one at a time." };
+    return { ...all, assets: this.picturesOf(scenes) };
+  }
+
+  /**
+   * Which of another room's pictures (`assets`, by their id there) this room has already: the same
+   * picture under the same id (copied here before, or this room came from the same backup), its
+   * copy of the same library entry, or one that looks the same (sameFile), which the Worker
+   * compares file with file before using it (`check`). The rest are copied here.
+   */
+  picturesHere(assets: Asset[]): Record<string, { id: string; check?: true }> {
+    const out: Record<string, { id: string; check?: true }> = {};
+    const mine = [...this.assets.values()].sort((a, b) => a.createdAt - b.createdAt);
+    for (const a of assets) {
+      const same = this.assets.get(a.id);
+      const copy = same?.kind === a.kind ? same : a.library ? this.libraryCopy(a.library) : null;
+      if (copy && copy.kind === a.kind) {
+        out[a.id] = { id: copy.id };
+        continue;
+      }
+      const alike = mine.find((b) => sameFile(a, b));
+      if (alike) out[a.id] = { id: alike.id, check: true };
+    }
+    return out;
+  }
+
+  /**
+   * GM: maps arriving from another room (moveRoutes.ts), which this room takes from it itself: as
+   * new scenes after its own, shown to nobody, with everything on them, their tokens' stats and
+   * notes' links and what's explored of them (rehomeMaps), showing this room's pictures (copied
+   * here already). All of it or none of it: the maps as they are here, and the stamp of what was
+   * taken; or the reason, if none.
+   */
+  async takeScenes(a: MapArrival): Promise<{ maps: { id: string; name: string }[]; stamp: string } | { error: string }> {
+    if (!this.info) return { error: "That room isn't there any more." };
+    // (What another room hands over is a copy of what it sent: the same shape, whatever its type says here.)
+    const bundle = (await this.env.ROOMS.getByName(a.from).exportScenes(Object.keys(a.ids), a.keep)) as unknown as MapBundle | { error: string };
+    if ("error" in bundle) return { error: bundle.error };
+    // From here on nothing waits, so nothing else happens in between: all of it arrives, or none.
+    const info = this.info;
+    if (!info) return { error: "That room isn't there any more." };
+    if (this.scenes.size + bundle.scenes.length > MAX_SCENES) return { error: `“${info.name}” has as many scenes as a room can hold (${MAX_SCENES}).` };
+    if (Object.values(a.ids).some((id) => this.scenes.has(id))) return { error: "Try again." };
+    // Each picture is this room's now: one it had, or one made for it. One made already (asked twice) is made once.
+    const made = a.made.filter((x) => isId(x.id) && !this.assets.has(x.id));
+    const fresh = new Set(made.map((x) => x.id));
+    for (const id of Object.values(a.pictures)) {
+      if (id !== null && !this.assets.has(id) && !fresh.has(id)) return { error: "A picture it needs was just deleted there. Try again." };
+    }
+    const firstOrder = Math.max(0, ...[...this.scenes.values()].map((s) => s.order + 1));
+    const newId = () => randomId(12);
+    const home = rehomeMaps(bundle, {
+      ids: a.ids,
+      pictures: a.pictures,
+      metric: isMetric(info.settings),
+      grid: defaultGrid(info.settings),
+      firstOrder,
+      now: Date.now(),
+      newId,
+      // A copy of a map this room has already is a map of its own here, not more levels of that one.
+      regroup: regroupFor(bundle.scenes, this.scenes.values(), newId),
+    });
+    if ("error" in home) return home;
+    if (home.items.some((i) => this.items.has(i.id))) return { error: "Try again." };
+    const perScene = new Map<string, number>();
+    let bytes = this.totalItemBytes;
+    for (const i of home.items) {
+      perScene.set(i.sceneId, (perScene.get(i.sceneId) ?? 0) + 1);
+      bytes += JSON.stringify(i).length;
+    }
+    const crowded = home.scenes.find((s) => (perScene.get(s.id) ?? 0) > LIMITS.itemsPerScene);
+    if (crowded) return { error: `“${crowded.name}” has more on it than a map can hold.` };
+    if (bytes > MAX_ROOM_ITEM_BYTES) return { error: "That room is full: delete some drawings or fog shapes (or old scenes) there first." };
+    const pictures = [...this.assets.values()];
+    if (pictures.length + made.length > MAX_ASSETS || pictures.reduce((n, x) => n + x.bytes, 0) + made.reduce((n, x) => n + x.bytes, 0) > MAX_ASSET_BYTES) {
+      return { error: "That room has as many images as it can hold. Delete some there first." };
+    }
+    // As many of their notes' links as there's room for, as for tokens moved on their own.
+    const notes = { ...this.tokenNotes };
+    let linked = Object.keys(notes).length;
+    for (const [id, ref] of Object.entries(home.notes)) {
+      if (linked >= VAULT_LIMITS.tokenNotes) break;
+      notes[id] = ref;
+      linked++;
+    }
+    const notesChanged = linked !== Object.keys(this.tokenNotes).length;
+    const changes = this.changesOf(new Map<string, Item | null>(home.items.map((i) => [i.id, i])));
+    this.ctx.storage.transactionSync(() => {
+      for (const x of made) this.saveAsset(x);
+      for (const s of home.scenes) this.saveScene(s);
+      this.storeItems(changes);
+      for (const [id, s] of Object.entries(home.stats)) this.sql.exec(`INSERT OR REPLACE INTO token_stats (id, data) VALUES (?, ?)`, id, JSON.stringify(s));
+      if (notesChanged) this.setMeta("token_notes", notes);
+      for (const e of home.explored) {
+        this.sql.exec(`INSERT OR REPLACE INTO explored_maps (scene_id, who, key, bits, lit) VALUES (?, ?, ?, ?, ?)`, e.sceneId, e.who, e.key, e.bits, e.lit ?? null);
+      }
+    });
+    // Pictures first, then the scenes, so everything on them has its place as it arrives. Only the GM's pages hear of any of it: no player is on a scene that's new.
+    for (const x of made) {
+      this.assets.set(x.id, x);
+      this.broadcastAsset(x);
+    }
+    for (const s of home.scenes) {
+      this.scenes.set(s.id, s);
+      this.broadcastScene(s, "", undefined);
+    }
+    this.holdItems(changes);
+    for (const [id, s] of Object.entries(home.stats)) {
+      this.tokenStats.set(id, s);
+      this.broadcast({ t: "tokenStats", id, stats: s }, (c) => c.role === "gm" && !c.display);
+    }
+    if (notesChanged) {
+      this.tokenNotes = notes;
+      this.broadcast({ t: "tokenNotes", notes }, (c) => c.role === "gm" && !c.display);
+    }
+    for (const e of home.explored) {
+      this.broadcast({ t: "explore", sceneId: e.sceneId, key: e.key, ...(e.who ? { who: e.who } : {}), bits: e.bits, ...(e.lit !== undefined ? { litBits: e.lit } : {}) }, (c) => this.onScene(c, e.sceneId));
+    }
+    return { maps: home.scenes.map((s) => ({ id: s.id, name: s.name })), stamp: bundle.stamp };
+  }
+
+  /** Whether these scenes are all here: the Worker asking, when this room's answer to takeScenes never came. */
+  hasScenes(ids: string[]): boolean {
+    return !!this.info && ids.length > 0 && ids.every((id) => this.scenes.has(id));
+  }
+
+  /**
+   * GM: maps that have arrived in another room, taken out of this one, with everything on them,
+   * their tokens' stats, notes' links and initiative entries, and what's explored of them. Only
+   * while they're still what that room took (`stamp`, from exportScenes) and nobody's on them:
+   * otherwise they stay, and the GM is told why (they're in both rooms then, never in neither).
+   */
+  removeScenes(ids: string[], stamp: string): { removed: number } | { kept: string } {
+    if (!this.info) return { removed: 0 };
+    const scenes = [...new Set(ids)].map((id) => this.scenes.get(id)).filter((s): s is Scene => !!s);
+    if (!scenes.length) return { removed: 0 };
+    if (mapHeld(scenes, this.scenes.size, this.activeSceneId, [...this.placed.values()])) return { kept: "Players are on it now, so it wasn't taken out of this room." };
+    const all = this.gather(scenes);
+    if (all.stamp !== stamp) return { kept: "It changed here while it was moving, so it wasn't taken out of this room." };
+    const gone = new Set(all.items.filter((i) => i.kind === "token").map((i) => i.id));
+    const stats = [...gone].filter((id) => this.tokenStats.has(id));
+    const notes = { ...this.tokenNotes };
+    for (const id of gone) delete notes[id];
+    const notesChanged = Object.keys(notes).length !== Object.keys(this.tokenNotes).length;
+    this.dropScenes(
+      scenes.map((s) => s.id),
+      "",
+      undefined,
+      () => {
+        for (const id of stats) this.sql.exec(`DELETE FROM token_stats WHERE id = ?`, id);
+        if (notesChanged) this.setMeta("token_notes", notes);
+      },
+    );
+    for (const id of stats) {
+      this.tokenStats.delete(id);
+      this.broadcast({ t: "tokenStats", id, stats: null }, (c) => c.role === "gm" && !c.display);
+    }
+    if (notesChanged) {
+      this.tokenNotes = notes;
+      this.broadcast({ t: "tokenNotes", notes }, (c) => c.role === "gm" && !c.display);
+    }
+    // Their tokens leave the initiative list here, as a token deleted does.
+    const leaving = this.initiative.entries.filter((e) => e.tokenId && gone.has(e.tokenId));
+    if (leaving.length) this.applyInitiative(leaving.map((e) => ({ op: "remove", id: e.id })));
+    return { removed: scenes.length };
+  }
+
   /**
    * A combat rest taken from a character's card (index.ts rolled its dice and added the roll to
    * their sheet): the roll in the chat as the player who took it, a line saying their HP now, and
@@ -1173,41 +1416,7 @@ export class Room extends DurableObject<Env> {
 
       case "scene.delete": {
         if (!gm) return this.deny(ws);
-        const scene = this.scenes.get(msg.id);
-        if (!scene) return;
-        let nextActive = this.activeSceneId;
-        if (nextActive === scene.id) {
-          const rest = [...this.scenes.values()].filter((s) => s.id !== scene.id).sort((a, b) => a.order - b.order);
-          nextActive = rest[0]?.id ?? null;
-        }
-        const before = this.viewerScenes();
-        // People sent to it go back to the party.
-        const unplaced = [...this.placed].filter(([, id]) => id === scene.id).map(([user]) => user);
-        for (const user of unplaced) this.placed.delete(user);
-        this.ctx.storage.transactionSync(() => {
-          this.sql.exec(`DELETE FROM items WHERE scene_id = ?`, scene.id);
-          this.sql.exec(`DELETE FROM scenes WHERE id = ?`, scene.id);
-          this.forgetExplored(scene.id);
-          if (nextActive !== this.activeSceneId) this.setMeta("active", nextActive);
-          if (unplaced.length) this.savePlaced();
-        });
-        for (const [id, item] of this.items) {
-          if (item.sceneId !== scene.id) continue;
-          this.items.delete(id);
-          this.countBytes(item.owner, -(this.itemBytes.get(id) ?? 0));
-          this.itemBytes.delete(id);
-        }
-        this.scenes.delete(scene.id);
-        this.broadcast({ t: "scene.delete", id: scene.id, by: conn.connId, seq }, (c) => c.role === "gm");
-        if (unplaced.length) this.broadcastPlaced();
-        if (nextActive !== this.activeSceneId) {
-          this.activeSceneId = nextActive;
-          this.broadcastActive(before);
-        } else if (unplaced.length) {
-          this.broadcastActive(before, false);
-        } else {
-          this.broadcastInitiative();
-        }
+        this.dropScenes([msg.id], conn.connId, seq);
         return;
       }
 
@@ -2243,6 +2452,53 @@ export class Room extends DurableObject<Env> {
 
   private savePlaced(): void {
     this.setMeta("placed", Object.fromEntries(this.placed));
+  }
+
+  /**
+   * Scenes taken out of the room with everything on them: a scene deleted, or maps that have moved
+   * to another room (removeScenes). Whoever was on the live one sees the first scene left (none,
+   * when none is left), and people sent to one of them are back with the party. `also` is written
+   * in the same step.
+   */
+  private dropScenes(ids: readonly string[], by: string, seq: number | undefined, also?: () => void): void {
+    const gone = new Set(ids.filter((id) => this.scenes.has(id)));
+    if (!gone.size) return;
+    let nextActive = this.activeSceneId;
+    if (nextActive !== null && gone.has(nextActive)) {
+      const rest = [...this.scenes.values()].filter((s) => !gone.has(s.id)).sort((a, b) => a.order - b.order);
+      nextActive = rest[0]?.id ?? null;
+    }
+    const before = this.viewerScenes();
+    // People sent to one of them go back to the party.
+    const unplaced = [...this.placed].filter(([, id]) => gone.has(id)).map(([user]) => user);
+    for (const user of unplaced) this.placed.delete(user);
+    this.ctx.storage.transactionSync(() => {
+      for (const id of gone) {
+        this.sql.exec(`DELETE FROM items WHERE scene_id = ?`, id);
+        this.sql.exec(`DELETE FROM scenes WHERE id = ?`, id);
+        this.forgetExplored(id);
+      }
+      if (nextActive !== this.activeSceneId) this.setMeta("active", nextActive);
+      if (unplaced.length) this.savePlaced();
+      also?.();
+    });
+    for (const [id, item] of this.items) {
+      if (!gone.has(item.sceneId)) continue;
+      this.items.delete(id);
+      this.countBytes(item.owner, -(this.itemBytes.get(id) ?? 0));
+      this.itemBytes.delete(id);
+    }
+    for (const id of gone) this.scenes.delete(id);
+    for (const id of gone) this.broadcast({ t: "scene.delete", id, by, seq }, (c) => c.role === "gm");
+    if (unplaced.length) this.broadcastPlaced();
+    if (nextActive !== this.activeSceneId) {
+      this.activeSceneId = nextActive;
+      this.broadcastActive(before);
+    } else if (unplaced.length) {
+      this.broadcastActive(before, false);
+    } else {
+      this.broadcastInitiative();
+    }
   }
 
   /** Who's where, for the GM: only the GM is ever told. */

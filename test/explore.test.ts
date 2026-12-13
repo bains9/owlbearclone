@@ -249,8 +249,11 @@ describe("the Room", () => {
     expect(room).toContain("bits: m.bits, ...(m.lit ? { litBits: m.lit } : {}) } satisfies ServerMsg);");
     expect(room).toContain("const id = this.sceneOf(ws.deserializeAttachment() as Conn);");
     expect(room).toContain("DELETE FROM explored_maps WHERE scene_id = ?");
+    // (A scene deleted, and a map moved to another room, are taken out by the same step: dropScenes.)
     const deleted = room.slice(room.indexOf('case "scene.delete": {'));
-    expect(deleted.slice(0, 1200)).toContain("this.forgetExplored(scene.id);");
+    expect(deleted.slice(0, 200)).toContain("this.dropScenes([msg.id], conn.connId, seq);");
+    const dropped = room.slice(room.indexOf("private dropScenes("));
+    expect(dropped.slice(0, 1400)).toContain("this.forgetExplored(id);");
   });
 
   it("keeps a character's map only for a character on the scene; a character's exploring is the party's too, and the party's every character's there", async () => {

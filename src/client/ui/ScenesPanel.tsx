@@ -1,5 +1,5 @@
 import { useRef, useState } from "preact/hooks";
-import { Check, ChevronDown, ChevronRight, ImagePlus, Play, Plus, RefreshCw, Split, SquarePen, Trash } from "lucide-preact";
+import { Check, ChevronDown, ChevronRight, DoorOpen, ImagePlus, Play, Plus, RefreshCw, Split, SquarePen, Trash } from "lucide-preact";
 import { INDOORS } from "../../shared/calendar";
 import { cellSpacing, guessGridSize, isHex } from "../../shared/geometry";
 import { randomId } from "../../shared/ids";
@@ -172,6 +172,14 @@ export function ScenesPanel() {
           }}
         >
           <SquarePen size={16} />
+        </button>
+        <button
+          class="icon-btn"
+          title="Move to another room…"
+          aria-label="Move to another room"
+          onClick={() => room.store.set({ moveMap: s.id })}
+        >
+          <DoorOpen size={16} />
         </button>
         <button class="icon-btn danger" title="Delete scene" aria-label="Delete scene" onClick={() => setDeleting(s)}>
           <Trash size={16} />

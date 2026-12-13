@@ -1,3 +1,4 @@
+import type { MapMoveProgress, MapMoveResult } from "../shared/mapMove";
 import type { MoveResult, RoomMap } from "../shared/roomMove";
 import { linkOrigin } from "./homeAddress";
 import type { Asset, AssetKind, RoomInfo, RoomSummary } from "../shared/types";
@@ -44,6 +45,12 @@ export const api = {
   /** GM only: tokens from room `from` to map `scene` of room `to`, with their pictures, stats and spells. */
   moveTokens: (from: string, to: string, scene: string, tokens: string[]) =>
     call<MoveResult>(`/api/rooms/${from}/move`, { method: "POST", body: JSON.stringify({ to, scene, tokens }) }),
+  /**
+   * GM only: maps (scenes) from room `from` to room `to` with everything they have, or copied there
+   * (`keep`). Their pictures are copied first, a few in each ask: asked again while it answers `copying`.
+   */
+  moveMaps: (from: string, to: string, scenes: string[], keep: boolean) =>
+    call<MapMoveResult | MapMoveProgress>(`/api/rooms/${from}/move-map`, { method: "POST", body: JSON.stringify({ to, scenes, keep }) }),
 };
 
 export function fileUrl(roomId: string, assetId: string): string {

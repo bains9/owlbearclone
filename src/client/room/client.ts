@@ -318,6 +318,8 @@ export interface RoomState {
   statsEditing: string | null;
   /** GM: the tokens chosen to move to another room (ui/MoveRoom.tsx), while its window is open. */
   moveRoom: string[] | null;
+  /** GM: the scene chosen to move to another room (ui/MoveMap.tsx), while its window is open. */
+  moveMap: string | null;
   /** GM: what each kind of creature starts with, in every room, or null before it's read. */
   creatureStats: Record<string, TokenStats> | null;
   /**
@@ -656,6 +658,7 @@ export class RoomClient {
       tokenStats: {},
       statsEditing: null,
       moveRoom: null,
+      moveMap: null,
       creatureStats: null,
       explored: {},
     });
