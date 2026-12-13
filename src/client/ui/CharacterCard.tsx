@@ -35,12 +35,14 @@ import {
   fatigueToRegain,
   longRestGain,
   magicRestDice,
+  stepsLeft,
+  weaponStep,
   withModifier,
   type Character,
 } from "../../shared/characters";
 import { castList, highestLevel, type CastSpell } from "../../shared/spellfx";
 import type { ChatMessage } from "../../shared/types";
-import { REST_UNDO_MS, castAs, castFromCard, castLevel, castingCost, kiLeft, mayChoosePose, mayPray, newPrayerDay, partyRest, setCharacterPose, setCharacterStrMatched, setKi, setPrayed, spendKi, takeCombatRest, undoRest } from "../party";
+import { REST_UNDO_MS, castAs, castFromCard, castLevel, castingCost, giveStepBack, kiLeft, mayChoosePose, mayPray, newPrayerDay, partyRest, setCharacterPose, setCharacterStrMatched, setKi, setPrayed, spendKi, startStep, takeCombatRest, undoRest } from "../party";
 import { NARROW, cx, useRoom, useRoomState } from "./common";
 
 const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
@@ -291,6 +293,54 @@ function CardKi(props: { c: Character }) {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * What a magic weapon lets its wielder do a few times a day: a step, in an instant, to a place they
+ * can see (its attack row on the sheet says "step 10 m, 1/day"). Their player or the GM draws it
+ * out on the map from their token; a new day gives it back.
+ */
+function CardSteps(props: { c: Character; tokenId: string | null }) {
+  const room = useRoom();
+  const { c, tokenId } = props;
+  const steps = c.attacks.map(weaponStep).filter((s) => s !== null);
+  if (!steps.length) return null;
+  const can = mayPray(room, c);
+  return (
+    <>
+      {steps.map((s) => {
+        const left = stepsLeft(c, s);
+        return (
+          <div key={s.weapon} class="character-spells">
+            <div class="character-spells-head">
+              <span>{s.weapon}</span>
+              {can && left < s.perDay && (
+                <button class="link-btn" title="Used by mistake, or a new day has come: it can be used again" onClick={() => giveStepBack(room, c, s)}>
+                  Give it back
+                </button>
+              )}
+            </div>
+            <div class="spell-chips">
+              <button
+                class={cx("chip spell-chip", left <= 0 && "out")}
+                disabled={!can || !tokenId || left <= 0}
+                title={
+                  !can
+                    ? `Only the GM or ${characterLabel(c)}'s player can use it`
+                    : left <= 0
+                      ? "Used today: a new day gives it back"
+                      : `Then draw it out from ${characterLabel(c)}'s token on the map, up to ${s.metres} m, to a free place they can see`
+                }
+                onClick={() => tokenId && startStep(room, tokenId, s.weapon)}
+              >
+                Step {s.metres} m<span class="spell-left">{left <= 0 ? "used today" : `×${left}`}</span>
+              </button>
+            </div>
+          </div>
+        );
+      })}
+    </>
   );
 }
 
@@ -601,6 +651,7 @@ export function CharacterCard(props: { c: Character; tokenId?: string | null }) 
           })}
         </ul>
       )}
+      {!folded && <CardSteps c={c} tokenId={props.tokenId ?? null} />}
       {!folded && <CardSpells c={c} tokenId={props.tokenId ?? null} />}
       {!folded && <CardKi c={c} />}
     </div>

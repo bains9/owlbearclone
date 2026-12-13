@@ -61,6 +61,9 @@ export const FX_LOOKS = {
   "sign-gate": { cast: "sign", ms: 1800 },
   "sign-veil": { cast: "sign", ms: 1600 },
   "wave-fan": { cast: "cone", ms: 1300 },
+  // A magic weapon's step (13 December 2026, protocol 12): a doorway of light opens where they
+  // leave, a thin bright line goes to where they arrive, and another opens there.
+  doorway: { cast: "jump", ms: 1700 },
 } as const satisfies Record<string, { cast: FxCast; ms: number }>;
 
 export type FxLook = keyof typeof FX_LOOKS;
@@ -85,7 +88,7 @@ const ELEVEN_FX: ReadonlySet<FxLook> = new Set<FxLook>(["sign-eye", "sign-mind",
  * know (it would stop drawing the map's top layer), so the Room doesn't send it one.
  */
 export function fxVersion(look: FxLook): number {
-  return FIRST_FX.has(look) ? 1 : ELEVEN_FX.has(look) ? 11 : 8;
+  return FIRST_FX.has(look) ? 1 : look === "doorway" ? 12 : ELEVEN_FX.has(look) ? 11 : 8;
 }
 
 /** A spell as the Spells tool casts it. */

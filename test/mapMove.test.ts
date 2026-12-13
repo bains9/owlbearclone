@@ -1110,9 +1110,9 @@ describe("the guide", () => {
   const all = (p: { steps: string[]; notes: string[] }) => [...p.steps, ...p.notes].join(" ");
 
   it("leads What's new with it", () => {
-    expect(news.intro).toContain("The latest updates came out on 12 December 2026.");
-    expect(news.parts[0].title).toBe("GM: move a map to another room (12 December 2026)");
-    const words = all(news.parts[0]);
+    expect(news.intro).toContain("The latest updates came out on 13 December 2026.");
+    expect(news.parts[1].title).toBe("GM: move a map to another room (12 December 2026)");
+    const words = all(news.parts[1]);
     for (const w of ["**Move to another room**", "**Room**", "**Move**", "**Leave a copy here**", "**Show to players**", "stats and HP", "Nothing leaves this room until the other room has all of it", "A map players are on doesn't move", "See **Move a map to another room** in **Scenes**."]) {
       expect(words).toContain(w);
     }

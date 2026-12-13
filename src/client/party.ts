@@ -4,11 +4,12 @@
 // them, then reused by that person (a player sees only their own uploads, so each uploads their own).
 // A new picture reaches their tokens already on the map as well, on the GM's page (followPictures).
 
-import { KI_KEY, MAX_PRAYED, MOUNT_SIZE, castCost, characterLabel, poseOf, poseResize, poseSize, poseSquares, prayedKey, prayedOnSheet, wantedPicture, type Character, type CharacterPlayer, type CharacterPose, type KiAbility, type RestKind } from "../shared/characters";
+import { KI_KEY, MAX_PRAYED, MOUNT_SIZE, castCost, characterLabel, poseOf, poseResize, poseSize, poseSquares, prayedKey, prayedOnSheet, stepKey, stepsLeft, wantedPicture, weaponStep, type Character, type CharacterPlayer, type CharacterPose, type KiAbility, type RestKind, type WeaponStep } from "../shared/characters";
 import { castList, highestLevel, roundsAt, type CastSpell } from "../shared/spellfx";
 import { isCharacterDice, type DiceSetId } from "../shared/diceSets";
 import type { Point } from "../shared/geometry";
 import type { Asset, Item, MutableFields, TokenItem } from "../shared/types";
+import { canMove } from "../shared/permissions";
 import { prepareImage } from "./api";
 import { checkModel } from "../shared/glb";
 import { ART_PX, npcSquares } from "./npcs/npcs";
@@ -678,8 +679,66 @@ async function putPrayed(room: RoomClient, c: Character, body: { spell: string; 
 
 /** A spell picked from a character's card: the Spells tool, with that spell, cast from their token at its own level. */
 export function castAs(room: RoomClient, tokenId: string, spell: string): void {
-  room.store.set({ spellOpts: { ...room.state.spellOpts, spell, caster: tokenId, level: null } });
+  room.store.set({ spellOpts: { ...room.state.spellOpts, spell, caster: tokenId, level: null, step: null } });
   room.setTool("spell");
+}
+
+/** A step being drawn out on the map: whose token, and the weapon's step. */
+export interface Stepping {
+  token: TokenItem;
+  character: Character;
+  step: WeaponStep;
+}
+
+/** Why a character can't take a weapon's step now from this page, or null. */
+export function cantStep(room: RoomClient, s: Stepping): string | null {
+  const who = characterLabel(s.character);
+  if (!mayPray(room, s.character)) return `Only the GM or ${who}'s player can use it.`;
+  if (stepsLeft(s.character, s.step) <= 0) return `${who} has used ${s.step.weapon}'s step today. A new day gives it back.`;
+  const me = room.state.me;
+  const settings = room.state.room?.settings;
+  if (!me || !settings || !canMove(s.token, me, settings)) return `You can't move ${who}'s token just now${s.token.locked ? ": it's locked" : ""}.`;
+  return null;
+}
+
+/**
+ * A weapon's step, picked from a character's card: the next drag or click on the map says where
+ * they arrive. The card goes out of the way until then (it can cover half the map they'd draw across).
+ */
+export function startStep(room: RoomClient, tokenId: string, weapon: string): void {
+  room.select([]);
+  room.store.set({ spellOpts: { ...room.state.spellOpts, caster: tokenId, level: null, step: weapon } });
+  room.setTool("spell");
+}
+
+/** The step being drawn out now, if one is and its token, sheet and weapon are still there. */
+export function steppingNow(room: RoomClient): Stepping | null {
+  const { step: weapon, caster } = room.state.spellOpts;
+  const token = weapon && caster ? room.state.items[caster] : undefined;
+  if (token?.kind !== "token") return null;
+  const character = room.characterOf(token);
+  const attack = character?.attacks.find((a) => a.weapon === weapon);
+  const step = attack ? weaponStep(attack) : null;
+  return character && step ? { token, character, step } : null;
+}
+
+/** The chat's line for a step taken: "Testa steps 8.5 m with Nightfall (none left today)." */
+export function stepLine(s: Stepping, metres: number): string {
+  const left = stepsLeft(s.character, s.step) - 1;
+  return `${characterLabel(s.character)} steps ${Math.round(metres * 10) / 10} m with ${s.step.weapon} (${left > 0 ? left : "none"} left today).`;
+}
+
+/** After a step: the chat says so (unless it was the GM's hidden token), and it's used for today. */
+export function spendStep(room: RoomClient, s: Stepping, metres: number): void {
+  if (!s.token.hidden) room.sendChat(stepLine(s, metres));
+  const key = stepKey(s.step.weapon);
+  void setPrayed(room, s.character, key, (s.character.prayed?.[key] ?? 0) + 1).catch((err: Error) => room.toast(err.message, "error"));
+}
+
+/** A step given back: used by mistake, or the GM allows it. */
+export function giveStepBack(room: RoomClient, c: Character, step: WeaponStep): void {
+  const key = stepKey(step.weapon);
+  void setPrayed(room, c, key, (c.prayed?.[key] ?? 0) - 1).catch((err: Error) => room.toast(err.message, "error"));
 }
 
 /** Casting as a character: who, the spell as their list has it (null when they don't have it), and the level it's cast at. */

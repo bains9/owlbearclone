@@ -519,9 +519,9 @@ describe("a Room makes a mounted character's tokens two squares, by itself", () 
 describe("the guide", () => {
   it("leads What's new with mounts", () => {
     const news = GUIDE.find((s) => s.id === "whats-new")!;
-    expect(news.intro).toContain("The latest updates came out on 12 December 2026.");
-    expect(news.parts[5].title).toBe("Mounts: a pose two squares wide, on horseback or another big mount (1 December 2026)");
-    const all = [...news.parts[5].steps, ...news.parts[5].notes].join(" ");
+    expect(news.intro).toContain("The latest updates came out on 13 December 2026.");
+    expect(news.parts[6].title).toBe("Mounts: a pose two squares wide, on horseback or another big mount (1 December 2026)");
+    const all = [...news.parts[6].steps, ...news.parts[6].notes].join(" ");
     expect(all).toContain("tick **Mount: 2 squares**");
     expect(all).toContain("back to the size it was, where it was");
     expect(all).toContain("A mount's picture: twice as wide");

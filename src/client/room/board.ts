@@ -18,6 +18,7 @@ import {
   snapToCellCenter,
   snapToVertex,
   snapTokenCenter,
+  stepLanding,
   templateGeometry,
 } from "../../shared/geometry";
 import type { Point, TemplateShape } from "../../shared/geometry";
@@ -43,7 +44,7 @@ import { COMPASS_SIZE_STEP, compassesKey, drawCompass, inCompassCore, sizeBy, to
 import type { CompassLook } from "./compass";
 import { voiceLink } from "./voiceLink";
 import { distanceSquares } from "../../shared/units";
-import { nightvisionOf, poseOf } from "../../shared/characters";
+import { characterLabel, nightvisionOf, poseOf } from "../../shared/characters";
 import { WallIndex, doorNear, isOwnSightToken, isSightToken, lightNear, moveStop, segmentsOf, toggledDoor, type Seg } from "./vision";
 import { BoardSight, FOG_CACHE_MAX, drawGlows, type SceneArea, type SightGeometry } from "./boardSight";
 import { moonlightOf, weatherHere } from "../../shared/calendar";
@@ -74,7 +75,7 @@ import { FX_LOOKS, isFxLook, isSignLook, sizeAt, spellFx, tokenSpell, zoneSpell 
 import { ZONE_LOOKS, isZoneLook, spellLookMoves, type TokenLook } from "../../shared/zones";
 import { drawZone, rgba, seedOf, zoneOf, type Zone } from "./zonefx";
 import { AFTER_IMAGE_MS, blinkFade, drawTokenLook, flyLift, tokenLookLayer, type OnToken } from "./tokenfx";
-import { cantCast, castRaise, castRounds, castingAs, payForCast, poseModelUrl, putDownCharacters } from "../party";
+import { cantCast, cantStep, castRaise, castRounds, castingAs, payForCast, poseModelUrl, putDownCharacters, steppingNow, spendStep, type Stepping } from "../party";
 import { partyGone, partyLanding, partyOn, sendTokens, sentGone, takeParty } from "../levels";
 import { drawFx, fxDuration, type FxPlay } from "./spellfx";
 import { foldOf } from "../ui/objectGroups";
@@ -141,6 +142,8 @@ const MAX_SCALE = 8;
 const DRAG_THRESHOLD = 5;
 const EPH_INTERVAL = 40;
 const TRAIL_MS = 900;
+/** A weapon's step: its doorways of light, and the line it's drawn out with. */
+const STEP_COLOR = "#ffdf8a";
 /** While the pointer is held still, it's sent again this often, so it stays on everyone's screen. */
 const POINTER_HOLD_MS = 200;
 /** How long a ping (a click with the pointer) pulses. */
@@ -3753,6 +3756,96 @@ export class Board implements BoardApi {
     return { ...n.item, x: p.x, y: p.y };
   }
 
+  /**
+   * Where a weapon's step drawn out to `to` lands: up to its reach that way, on the grid when the
+   * scene snaps. `why` says what's wrong with the place: somebody's there, or it can't be seen from
+   * here. (Nothing is said of a token this page doesn't show.)
+   */
+  private stepTo(s: Stepping, from: Point, to: Point, free = this.altDown): { at: Point; why: string | null } {
+    const scene = this.renderedScene!;
+    const at = stepLanding(from, to, this.spellReach(s.step.metres), s.token.size, scene, this.room.tokenSnaps(scene) && !free);
+    const cell = scene.grid.size;
+    if (Math.hypot(at.x - from.x, at.y - from.y) < cell * 0.1) return { at, why: "Draw it out from them to where they arrive." };
+    if (this.fogged(this.toScreen(at))) return { at, why: "They can only step to a place they can see." };
+    for (const [id, n] of this.tokens) {
+      const t = n.item;
+      if (!t || id === s.token.id || isCompass(t) || n.gone || !n.group.visible()) continue;
+      const apart = ((t.size + s.token.size) / 2) * cell - cell * 0.3;
+      if (Math.max(Math.abs(n.group.x() - at.x), Math.abs(n.group.y() - at.y)) < apart) return { at, why: "Someone's standing there: they need a free space." };
+    }
+    return { at, why: null };
+  }
+
+  /**
+   * A weapon's step, let go: the token is there at once (walls don't stop it: it isn't walking),
+   * with a doorway of light at each end on everyone's screen, and it's used for today.
+   */
+  private takeStep(s: Stepping, to: Point, free: boolean): void {
+    const scene = this.renderedScene;
+    const from = this.casterPoint();
+    if (!scene || !from) return this.room.toast(`${characterLabel(s.character)}'s token isn't on this map.`, "error");
+    const { at, why } = this.stepTo(s, from, to, free);
+    const no = cantStep(this.room, s) ?? why;
+    if (no) return this.room.toast(no, "error");
+    const a: [number, number] = [round2(from.x), round2(from.y)];
+    const b: [number, number] = [round2(at.x), round2(at.y)];
+    const fx: Extract<Ephemeral, { k: "fx" }> = {
+      k: "fx",
+      sceneId: scene.id,
+      look: "doorway",
+      a,
+      b,
+      r: 0,
+      color: STEP_COLOR,
+      seed: Math.floor(Math.random() * 2 ** 31),
+      // A token the players can't see steps in secret.
+      ...(this.isGm && s.token.hidden ? { gm: true as const } : {}),
+    };
+    this.playFx(fx);
+    this.room.sendEph(fx);
+    this.room.change({ patch: [{ id: s.token.id, set: { x: b[0], y: b[1] } }] });
+    spendStep(this.room, s, Math.hypot(at.x - from.x, at.y - from.y) / this.spellReach(1));
+    this.room.setTool("select");
+  }
+
+  /** A weapon's step being drawn out: how far it can go, the line, and where they'd land. */
+  private drawStep(c: CanvasRenderingContext2D, s: Stepping, from: Point, to: Point | null, px: number): void {
+    c.save();
+    c.lineWidth = 2 * px;
+    c.strokeStyle = hexToRgba(STEP_COLOR, 0.8);
+    c.fillStyle = hexToRgba(STEP_COLOR, 0.06);
+    c.setLineDash([8 * px, 6 * px]);
+    c.beginPath();
+    c.arc(from.x, from.y, this.spellReach(s.step.metres), 0, Math.PI * 2);
+    c.fill();
+    c.stroke();
+    if (to) {
+      const { at, why } = this.stepTo(s, from, to);
+      const color = why ? "#ff6b6b" : STEP_COLOR;
+      c.strokeStyle = color;
+      c.beginPath();
+      c.moveTo(from.x, from.y);
+      c.lineTo(at.x, at.y);
+      c.stroke();
+      c.setLineDash([]);
+      c.fillStyle = hexToRgba(color, 0.25);
+      c.beginPath();
+      c.arc(at.x, at.y, (s.token.size * this.renderedScene!.grid.size) / 2, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
+      const label = `${Math.round((Math.hypot(at.x - from.x, at.y - from.y) / this.spellReach(1)) * 10) / 10} m`;
+      c.font = `600 ${13 * px}px system-ui, sans-serif`;
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+      c.lineWidth = 4 * px;
+      c.strokeStyle = "rgba(0, 0, 0, 0.75)";
+      c.strokeText(label, at.x, at.y);
+      c.fillStyle = "#ffffff";
+      c.fillText(label, at.x, at.y);
+    }
+    c.restore();
+  }
+
   /** The GM casting in secret (the Spells bar's Secret): only the GM sees it. */
   private secretCast(): boolean {
     return this.isGm && !!this.room.state.spellOpts.secret;
@@ -3795,6 +3888,11 @@ export class Board implements BoardApi {
     const aiming = g.kind === "spell" ? g : null;
     const at = aiming?.end ?? this.spellHover;
     const caster = this.casterPoint();
+    const step = steppingNow(this.room);
+    if (step) {
+      if (caster) this.drawStep(c, step, caster, at, px);
+      return;
+    }
     if (caster) {
       const n = this.tokens.get(s.spellOpts.caster ?? "");
       c.save();
@@ -6034,6 +6132,12 @@ export class Board implements BoardApi {
         }
         return;
       case "spell": {
+        const step = steppingNow(this.room);
+        if (step) {
+          this.takeStep(step, world, e.altKey);
+          this.uiLayer.batchDraw();
+          return;
+        }
         const name = this.room.state.spellOpts.spell;
         // A spell on the caster themself (Magic Mantle, Wraithform...), cast as a character: on their token, wherever the click is.
         const onToken = tokenSpell(name);

@@ -203,6 +203,8 @@ export interface RoomState {
     level?: number | null;
     /** How many rounds a spell left on the map lasts, as chosen for it (null: until it's ended). */
     lasts?: { spell: string; rounds: number | null } | null;
+    /** Not a spell: the step a character's magic weapon gives, being drawn out from `caster` (party.ts startStep). The weapon's name. */
+    step?: string | null;
     /** The GM casting in secret: only the GM sees it (an effect plays on their screen alone; a spell that stays is hidden). */
     secret?: boolean;
   };
@@ -1964,6 +1966,9 @@ export class RoomClient {
       ...(tool !== "fog" && s.fogOpts.preview ? { fogOpts: { ...s.fogOpts, preview: false } } : {}),
       ...(x ? { buildOpts: { ...build, ...x } } : build.selectReturn ? { buildOpts: { ...build, selectReturn: null } } : {}),
       ...(tool === "build" && s.selection.length ? { selection: [] } : {}),
+      // A weapon's step is put down with the tool, so the Spells tool is next picked up for spells.
+      // Back to Move & select, its token is picked again, so their card (out of the way meanwhile) is back too.
+      ...(tool !== "spell" && s.spellOpts.step ? { spellOpts: { ...s.spellOpts, step: null, caster: null }, ...(tool === "select" && s.spellOpts.caster ? { selection: [s.spellOpts.caster] } : {}) } : {}),
     });
   }
 

@@ -83,7 +83,7 @@ import {
 } from "../../shared/spellfx";
 import { spellChipLabel } from "./spellChips";
 import { castCost, characterLabel } from "../../shared/characters";
-import { castRaise, castRounds, castingAs } from "../party";
+import { castRaise, castRounds, castingAs, steppingNow } from "../party";
 import { foldOf } from "./objectGroups";
 import { SCATTER_BRUSHES, SCATTER_DENSITY_LABELS, type ScatterDensity } from "../room/scatter";
 import { FloorPicker, WallPicker } from "./FloorPicker";
@@ -1140,6 +1140,19 @@ function SpellOptions() {
           : cast === "sign"
             ? CAST_HINTS.sign
             : `${as && cast !== "burst" && cast !== "strike" ? CAST_AS_HINTS[cast] : CAST_HINTS[cast]}${size ? ` ${size}.` : ""} Everyone sees it.`;
+  const step = steppingNow(room);
+  if (step) {
+    return (
+      <div class="tool-options">
+        <span class="hint">
+          {step.step.weapon}: draw out from {who}, up to {step.step.metres} m, to a free place they can see. Let go and they're there. Everyone sees it.
+        </span>
+        <button class="btn btn-sm" onClick={() => room.setTool("select")}>
+          Cancel
+        </button>
+      </div>
+    );
+  }
   return (
     <div class="tool-options">
       {as && (

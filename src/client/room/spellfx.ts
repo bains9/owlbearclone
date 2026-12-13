@@ -460,6 +460,78 @@ export function drawFx(c: CanvasRenderingContext2D, fx: FxPlay, now: number, px:
       }
       break;
     }
+    case "doorway": {
+      // An arch of light stands open where they leave and another where they arrive, rays round
+      // each, and a thorn of light goes from one to the other.
+      const door = (p: Pt, k: number) => {
+        if (k <= 0 || k >= 1) return;
+        const open = easeOut(k / 0.3) * easeOut((1 - k) / 0.3);
+        const w = cell * 0.42 * open;
+        const foot = p.y + cell * 0.55;
+        const spring = p.y - cell * 0.25;
+        const arch = () => {
+          c.beginPath();
+          c.moveTo(p.x - w, foot);
+          c.lineTo(p.x - w, spring);
+          c.ellipse(p.x, spring, w, cell * 0.42, 0, Math.PI, Math.PI * 2);
+          c.lineTo(p.x + w, foot);
+        };
+        glow(c, p.x, p.y, cell * 1.3, fx.color, 0.55 * open);
+        c.save();
+        // The way through: bright at the threshold, and deep violet above it.
+        const g = c.createLinearGradient(0, spring - cell * 0.42, 0, foot);
+        g.addColorStop(0, rgba("#3b1f6b", 0.85 * open));
+        g.addColorStop(0.65, rgba("#8a6bd6", 0.8 * open));
+        g.addColorStop(1, rgba("#ffffff", 0.95 * open));
+        arch();
+        c.closePath();
+        c.fillStyle = g;
+        c.fill();
+        arch();
+        c.lineWidth = line * 1.3;
+        c.strokeStyle = rgba(fx.color, open);
+        c.stroke();
+        // Rays round the arch.
+        c.lineWidth = line * 0.8;
+        for (let i = 0; i <= 6; i++) {
+          const ang = Math.PI + (Math.PI * i) / 6;
+          const r0 = cell * 0.55;
+          const r1 = cell * (0.62 + (i % 2 ? 0.16 : 0.3) * open);
+          c.beginPath();
+          c.moveTo(p.x + r0 * Math.cos(ang), spring + r0 * Math.sin(ang));
+          c.lineTo(p.x + r1 * Math.cos(ang), spring + r1 * Math.sin(ang));
+          c.stroke();
+        }
+        // Motes drifting up out of it.
+        c.fillStyle = rgba(fx.color, 0.9 * open);
+        for (const [r0, r1, r2] of particles(fx, 14, 3)) {
+          c.beginPath();
+          c.arc(p.x + (r0 - 0.5) * cell * 1.1, foot - cell * (0.2 + r1 * 1.3) * k, cell * (0.02 + 0.03 * r2), 0, Math.PI * 2);
+          c.fill();
+        }
+        c.restore();
+      };
+      door(a, t / 0.6);
+      door(b, (t - 0.28) / 0.72);
+      // The thorn: a long thin point of light, its tip running ahead of its tail.
+      const tip = easeOut((t - 0.15) / 0.25);
+      const tail = easeOut((t - 0.3) / 0.35);
+      if (dist > 0 && tip > tail) {
+        const at = (k: number) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k });
+        const from = at(tail);
+        const to = at(tip);
+        const nx = (-(b.y - a.y) / dist) * cell * 0.07;
+        const ny = ((b.x - a.x) / dist) * cell * 0.07;
+        c.fillStyle = rgba(fx.color, 0.95);
+        c.beginPath();
+        c.moveTo(from.x + nx, from.y + ny);
+        c.lineTo(to.x, to.y);
+        c.lineTo(from.x - nx, from.y - ny);
+        c.closePath();
+        c.fill();
+      }
+      break;
+    }
     case "fire-burst":
     case "cold-burst": {
       // A ball of fire (or freezing mist) blooms and rolls out to the edge, embers (or ice

@@ -39,8 +39,22 @@ export const GUIDE: GuideSection[] = [
     "id": "whats-new",
     "title": "What's new",
     "audience": "everyone",
-    "intro": "What's changed in Tabletop, newest first. The latest updates came out on 12 December 2026. If a Tabletop page shows **Update: Reload** in its top bar, click it to get the newest version.",
+    "intro": "What's changed in Tabletop, newest first. The latest updates came out on 13 December 2026. If a Tabletop page shows **Update: Reload** in its top bar, click it to get the newest version.",
     "parts": [
+      {
+        "title": "A magic weapon's step, drawn out on the map (13 December 2026)",
+        "steps": [
+          "Click your character's token and open their card. A weapon that lets them step has a button under their attacks, such as **Step 10 m**, with how many are left today.",
+          "Click it, then draw out from the token to where they arrive. A ring shows how far they can go, and the line stops there.",
+          "Let go. They're there at once: a doorway of light opens where they left and another where they arrive, on everyone's screen, and a line in the chat says so."
+        ],
+        "notes": [
+          "It has to be a free place they can see. The circle where they'd land is red when it isn't, and nothing's used up.",
+          "Walls between don't stop it.",
+          "It's used for the day once they've gone. **New day for the party** gives it back, and so does **Give it back** on the card.",
+          "To give a weapon one, add the words to its last column under Attacks on the sheet: `step 10 m, 1/day`, with your own distance and number. See **A character's card** in **Character sheets**."
+        ]
+      },
       {
         "title": "GM: move a map to another room (12 December 2026)",
         "steps": [
@@ -1870,6 +1884,7 @@ export const GUIDE: GuideSection[] = [
           "At advantage, a critical hit counts only on the roll that's kept, so **Crit** shows only when that one is a natural 20.",
           "A weapon the sheet gives a thrown to-hit, like a dagger, has a second line for throwing it, with that to-hit.",
           "The sneak attack dice follow their Sneak Attack rank on the sheet, so they go up when it does.",
+          "**A magic weapon's step:** a weapon whose last column under Attacks on the sheet has words like `step 10 m, 1/day` has a button under the attacks, **Step 10 m**. Their player or the GM clicks it and draws out from the token to a free place they can see, up to that far (hold Alt to land off the grid). Walls don't stop it. It counts as used until a new day; **Give it back** undoes a mistake.",
           "A caster's card lists their **Spells**: click one to cast it from them, and its spell points come off their sheet. See **Spell effects**.",
           "A bow or crossbow matched to the character's strength adds their STR bonus to its damage, as a melee weapon does. GM: click **STR** beside it on their card to mark it (every room); it lights up, and everyone's card adds the bonus.",
           "What the card shows is the sheet as last read, a minute or so ago at most (if the sheets can't be read for a while, the card keeps their last reading). To change HP or spell points, change them in the sheet.",

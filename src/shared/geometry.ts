@@ -114,6 +114,23 @@ export function snapTokenCenter(p: Point, size: number, grid: GridSettings): Poi
   };
 }
 
+/**
+ * Where a token drawn out from `from` towards `to` lands, going `reach` at most (map pixels): as
+ * far that way as it can go, its centre on the grid when the scene snaps, and on the map.
+ */
+export function stepLanding(from: Point, to: Point, reach: number, size: number, scene: { width: number; height: number; grid: GridSettings }, snap: boolean): Point {
+  const far = Math.hypot(to.x - from.x, to.y - from.y);
+  if (!far) return from;
+  const on = (p: Point) => p.x >= 0 && p.y >= 0 && p.x <= scene.width && p.y <= scene.height;
+  // Snapping can put it past its reach (or off the map): a little less far, then, until it isn't.
+  for (let d = Math.min(far, reach); d > 0; d -= scene.grid.size / 8) {
+    const p = { x: from.x + ((to.x - from.x) * d) / far, y: from.y + ((to.y - from.y) * d) / far };
+    const q = snap ? snapTokenCenter(p, size, scene.grid) : p;
+    if (on(q) && Math.hypot(q.x - from.x, q.y - from.y) <= reach + 0.01) return q;
+  }
+  return from;
+}
+
 /** Whether a token's centre is where snapping would put it (to within half a pixel). */
 export function isOnGrid(p: Point, size: number, grid: GridSettings): boolean {
   const q = snapTokenCenter(p, size, grid);

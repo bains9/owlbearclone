@@ -31,9 +31,10 @@ import type {
  * rest of the spell looks (lookVersion, and spellfx.ts fxVersion for effects played once).
  * 9: windows in built walls (a chunk's edges "g" and "G"). 10: each built wall's own look
  * (a chunk's wt and wpal). 11: the fourth-level mage spells' looks (signs, a fan of dread,
- * tentacles, a black sphere, a quill, a claw's strikes, a sickness, a puddle).
+ * tentacles, a black sphere, a quill, a claw's strikes, a sickness, a puddle). 12: a magic
+ * weapon's step (the "doorway" effect).
  */
-export const PROTOCOL_VERSION = 11;
+export const PROTOCOL_VERSION = 12;
 
 /** What the measure tool draws: a plain ruler or a spell area template. */
 export type MeasureShape = "ruler" | TemplateShape;

@@ -452,6 +452,38 @@ export function characterLabel(c: Pick<Character, "name">): string {
   return c.name.split(/\s+/)[0] ?? c.name;
 }
 
+/** A magic weapon's step: its wielder goes, in an instant, to a place they can see. */
+export interface WeaponStep {
+  weapon: string;
+  /** How far it takes them, in metres. */
+  metres: number;
+  /** How many times a day. */
+  perDay: number;
+}
+
+/**
+ * The step a weapon gives, when its attack row on the sheet says so beside its damage, as
+ * "dmg +1 · step 10 m, 1/day" (once a day when it doesn't say how often). Null for any other weapon.
+ */
+export function weaponStep(a: Pick<CharacterAttack, "weapon" | "bonus">): WeaponStep | null {
+  const m = /\bstep\s+(\d{1,3}(?:\.\d+)?)\s*m\b(?:\s*,?\s*([1-9])\s*\/\s*day)?/i.exec(a.bonus);
+  const metres = m ? Number(m[1]) : 0;
+  return m && metres > 0 ? { weapon: a.weapon, metres, perDay: Number(m[2] ?? 1) } : null;
+}
+
+/**
+ * What a weapon's steps today are counted under, with what's been prayed for: a new day clears
+ * both. No spell is called this.
+ */
+export function stepKey(weapon: string): string {
+  return `used: ${weapon}`.slice(0, 60).trim();
+}
+
+/** How many of a weapon's steps are left today. */
+export function stepsLeft(c: Pick<Character, "prayed">, step: WeaponStep): number {
+  return Math.max(0, step.perDay - (c.prayed?.[stepKey(step.weapon)] ?? 0));
+}
+
 /**
  * The to-hit modifier a sheet's "To-hit" cell gives (its first number: "+1 · thrown 0" is +1,
  * "0 missile" is 0), and the damage bonus its last column gives ("dmg +2" is +2; "no STR bonus" 0).
