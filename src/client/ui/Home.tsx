@@ -4,7 +4,7 @@ import type { RoomSummary } from "../../shared/types";
 import { api, roomUrl } from "../api";
 import { continueToDungeon, dungeonNext, openDungeon, setDungeonUrl } from "../dungeonLink";
 import { setHomeAddress } from "../homeAddress";
-import { cleanDungeonUrl } from "../../shared/table";
+import { dungeonAddress } from "../../shared/table";
 import { ConfirmDialog, copyText, timeAgo } from "./common";
 import { BackupsCard } from "./BackupsCard";
 import { Logo } from "./Logo";
@@ -22,7 +22,8 @@ export function Home() {
     api
       .me()
       .then((m) => {
-        const dungeon = cleanDungeonUrl(m.dungeon);
+        // Its own address, or the Dungeon beside a table on the GM's own computer, from where this page is.
+        const dungeon = dungeonAddress(m, location);
         setDungeonUrl(dungeon);
         setHomeAddress(m.home ?? null);
         setMe({ ...m, dungeon });

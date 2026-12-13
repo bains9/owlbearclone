@@ -975,7 +975,8 @@ export class RoomClient {
         this.unacked = [];
         // This table's own settings. Dungeon's address is also kept where the links and the bridge read it,
         // and a home table's where invite links are made (it's only sent to the GM: nobody else's changes).
-        const table = cleanTableSettings(msg.table);
+        // From where this page is: a Dungeon beside a table on the GM's own computer has no address but that.
+        const table = cleanTableSettings(msg.table, typeof location === "undefined" ? null : location);
         setDungeonUrl(table.dungeon);
         if (table.home) setHomeAddress(table.home);
         this.store.set({

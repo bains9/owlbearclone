@@ -28,8 +28,8 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
-  /** configured: a GM password is set. google: Google sign-in is set up. dungeon: where this table's Dungeon is, if it has one. home: for a table run at home, its address there. */
-  me: () => call<{ gm: boolean; configured: boolean; google: boolean; dungeon?: string | null; home?: string }>("/api/me"),
+  /** configured: a GM password is set. google: Google sign-in is set up. dungeon: where this table's Dungeon is, if it has one. On a table run on the GM's own computer (local): dungeonPort, the Dungeon beside it; home, its address on the home network. */
+  me: () => call<{ gm: boolean; configured: boolean; google: boolean; dungeon?: string | null; dungeonPort?: number; home?: string; local?: boolean }>("/api/me"),
   login: (password: string) => call<{ gm: boolean }>("/api/login", { method: "POST", body: JSON.stringify({ password }) }),
   logout: () => call<{ gm: boolean }>("/api/logout", { method: "POST", body: "{}" }),
   /** GM only: the key in this room's table display link. */

@@ -407,6 +407,62 @@ async function main() {
         !hopTo.searchParams.has("to"),
       "Dungeon's hop gives the GM a code, and only goes back to a path on Dungeon",
     );
+
+    // A Dungeon beside this table, on a GM's own computer (the local server says so: dungeonPort), can be
+    // tried from end to end, since its maps are that computer's own and one more for a moment harms nothing.
+    // A deployed table's Dungeon is left well alone: what's in it is real.
+    const beside = (await (await fetch(`${BASE}/api/me`)).json()).dungeonPort ? dungeon.replace(/\/$/, "") : null;
+    if (beside) {
+      const csp = (res) => res.headers.get("content-security-policy") ?? "";
+      const part = (res, name) => csp(res).split(";").map((p) => p.trim().split(/\s+/)).find((p) => p[0] === name) ?? [];
+      r = await fetch(`${beside}/guide`, { redirect: "manual" });
+      check(r.status === 303 && r.headers.get("location") === `${BASE}/api/dungeon/hop?to=%2Fguide`, "Dungeon sends a stranger to this table to sign in");
+      r = await fetch(`${beside}/api/maps`);
+      check(r.status === 401, "Dungeon's maps are the GM's alone");
+      r = await fetch(`${beside}/api/maps`, { headers: { Cookie: cookie } });
+      check(r.status === 401, "the table's own cookie is no session on Dungeon");
+
+      // The GM: this table's hop gives a code, which Dungeon trades for a session of its own, once.
+      r = await fetch(`${BASE}/api/dungeon/hop?to=%2Fguide`, { headers: { Cookie: cookie }, redirect: "manual" });
+      const back = r.headers.get("location") ?? "";
+      r = await fetch(back, { redirect: "manual" });
+      const session = (r.headers.get("set-cookie") ?? "").split(";")[0];
+      check(r.status === 303 && r.headers.get("location") === "/guide" && /^dg_gm=.{20,}$/.test(session), "Dungeon trades the table's code for a session, and goes on to the page asked for");
+      r = await fetch(back, { redirect: "manual" });
+      check(r.status === 400 && !r.headers.get("set-cookie"), "the code works once");
+      const dg = { Cookie: session };
+
+      // Each is told where the other is, and frames only the other.
+      r = await fetch(`${beside}/guide`, { headers: dg });
+      check(r.status === 200 && (await r.text()).includes(`<meta name="table" content="${BASE}/" />`), "Dungeon's pages are told where this table is");
+      check(part(r, "frame-src").includes(BASE), "Dungeon may frame this table's 3D view");
+      check(part(r, "frame-ancestors").join(" ") === "frame-ancestors 'none'" && r.headers.get("x-frame-options") === "DENY", "nothing may frame Dungeon's editor");
+      r = await fetch(`${beside}/bridge`, { headers: dg });
+      check(r.status === 200 && part(r, "frame-ancestors").join(" ") === `frame-ancestors ${BASE}` && !r.headers.get("x-frame-options"), "only this table may frame Dungeon's bridge");
+      r = await fetch(`${BASE}/look3d`);
+      check(part(r, "frame-ancestors").join(" ") === `frame-ancestors ${beside}`, "only this table's Dungeon may frame the 3D view");
+      r = await fetch(`${BASE}/`);
+      check(part(r, "frame-src").includes(beside) && part(r, "frame-ancestors").join(" ") === "frame-ancestors 'none'", "the table's pages may frame its Dungeon, and nothing frames them");
+
+      // A map, kept on this computer: saved, listed, read back, saved over only knowingly, and taken away again.
+      const mapId = (rid() + rid()).replace(/[^a-z0-9]/g, "").padEnd(12, "0").slice(0, 12);
+      const body = JSON.stringify({ format: "dungeon-map", version: 1, name: "Smoke test", width: 10, height: 8 });
+      r = await fetch(`${beside}/api/maps/${mapId}`, { method: "PUT", headers: { ...dg, "X-Map-Name": "Smoke%20test" }, body });
+      const saved = await r.json();
+      check(r.status === 200 && typeof saved.version === "string", "the GM saves a map in Dungeon");
+      r = await fetch(`${beside}/api/maps`, { headers: dg });
+      check((await r.json()).some((m) => m.id === mapId && m.name === "Smoke test" && m.version === saved.version), "it's in the list of maps");
+      r = await fetch(`${beside}/api/maps/${mapId}`, { headers: dg });
+      check(r.status === 200 && (await r.text()) === body, "and comes back as it was saved");
+      r = await fetch(`${beside}/api/maps/${mapId}`, { method: "PUT", headers: { ...dg, "If-Match": '"not-the-version"' }, body });
+      check(r.status === 412, "a save over a version it never saw is refused");
+      r = await fetch(`${beside}/api/maps/${mapId}`, { method: "PUT", headers: dg, body: "not a map" });
+      check(r.status === 400, "what isn't a map isn't kept");
+      r = await fetch(`${beside}/api/maps/${mapId}`, { method: "DELETE", headers: dg });
+      check(r.status === 200, "and it can be taken away again");
+      r = await fetch(`${beside}/api/maps`, { headers: dg });
+      check(!(await r.json()).some((m) => m.id === mapId), "after which it's gone from the list");
+    }
   } else {
     for (const who of [{}, { Cookie: cookie }]) {
       r = await fetch(`${BASE}/api/dungeon/hop?to=%2Fguide`, { headers: who, redirect: "manual" });

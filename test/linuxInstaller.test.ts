@@ -107,6 +107,16 @@ describe("what's fetched for it", () => {
     expect(() => linux.runtimeForLinux(lock, "1.0.0")).toThrow(/Run npm ci first/);
     expect(() => linux.runtimeForLinux({ packages: {} })).toThrow(/doesn't say where/);
   });
+
+  it("is the one for the runtime that's packed, when the build tools keep another of their own", () => {
+    const entry = (version: string) => ({ version, resolved: `https://registry.npmjs.org/@cloudflare/workerd-linux-64/-/workerd-linux-64-${version}.tgz`, integrity: `sha512-${version}` });
+    const lock = { packages: { "node_modules/@cloudflare/workerd-linux-64": entry("1.1.0"), "node_modules/miniflare/node_modules/@cloudflare/workerd-linux-64": entry("1.2.0"), "node_modules/other-workerd-linux-64": entry("9.9.9") } };
+    expect(linux.runtimeForLinux(lock, "1.2.0")).toEqual({ file: "workerd-linux-64-1.2.0.tgz", url: entry("1.2.0").resolved, checksum: "sha512-1.2.0", version: "1.2.0" });
+    expect(linux.runtimeForLinux(lock, "1.1.0").version).toBe("1.1.0");
+    expect(linux.runtimeForLinux(lock).version).toBe("1.1.0");
+    expect(() => linux.runtimeForLinux(lock, "1.3.0")).toThrow(/is 1\.3\.0, and package-lock\.json has 1\.1\.0 and 1\.2\.0 for Linux/);
+    expect(() => linux.runtimeForLinux({ packages: { "node_modules/@cloudflare/workerd-linux-64": { version: "1.1.0", resolved: "https://elsewhere.example.test/x.tgz", integrity: "sha512-x" } } }, "1.1.0")).toThrow(/doesn't say where/);
+  });
 });
 
 describe("the Linux scripts", () => {
@@ -131,6 +141,29 @@ describe("the Linux scripts", () => {
     // Unpacked beside where it goes and swapped in, and only ever over an earlier copy of this.
     expect(setup).toContain('fresh="$dir.new"');
     expect(setup).toContain('[ ! -f "$dir/installed.json" ]');
+  });
+
+  it("put in an update the launcher fetched: the script read whole, the older copy kept until the new one is in", () => {
+    const launch = script("launch.sh");
+    // One pair of braces round all of it: the shell reads to the closing one before running any, and an update replaces this file meanwhile.
+    const body = launch.split("\n").filter((l) => l !== "" && !l.startsWith("#"));
+    expect(body[0]).toBe("{");
+    expect(body[body.length - 1]).toBe("}");
+    expect(launch).toContain('if [ "$code" -eq 75 ] && [ -f "$here/update-ready.txt" ]; then');
+    expect(launch).toContain('sh "$installer" --update ||');
+    expect(launch).toContain("TABLETOP_UPDATED='2026.12.12 ce618e4'");
+    expect(launch).toContain('exec "$here/tabletop" "$@"');
+
+    const setup = script("setup.sh", SETUP);
+    expect(setup).toContain("--update)\n      ask=\n      update=yes");
+    // Patient with the copy that's stopping to make way, and only for an update.
+    expect(setup).toContain('while running && [ "$tries" -lt 30 ]; do');
+    expect(setup.indexOf('if [ -n "$update" ]; then')).toBeLessThan(setup.indexOf("if running; then fail"));
+    // Set aside, swapped, and put back if the new one never arrives.
+    expect(setup).toContain('aside="$dir.old"');
+    expect(setup.indexOf('mv "$dir" "$aside"')).toBeLessThan(setup.indexOf('if ! mv "$fresh" "$dir"; then'));
+    expect(setup).toContain('if [ -e "$aside" ] && [ ! -e "$dir" ]; then mv "$aside" "$dir"; fi');
+    expect([...setup.matchAll(/rm -rf (\S+)/g)].map((m) => m[1]).sort()).toEqual(['"$aside"', '"$aside"', '"$fresh"', '"$fresh"\'']);
   });
 
   it("remove only the folder the installer made, and leave the GM's rooms and settings", () => {

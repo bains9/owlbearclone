@@ -10,7 +10,9 @@
 //
 // Neither touches the GM's rooms and settings, which live apart in %LOCALAPPDATA%\__DATA__.
 // Both take /quiet: no windows, the result in the exit code (0 done, 1 not) and in
-// %TEMP%\__NAME__-setup.log.
+// %TEMP%\__NAME__-setup.log. The installer also takes /update, which is how a copy puts in a
+// newer version it has fetched (local-server/update.mjs, by way of __NAME__.cmd): quiet, and
+// it waits a little for the copy that asked to finish stopping.
 //
 // Written for the compiler Windows has (C# 5): no newer syntax.
 
@@ -48,6 +50,7 @@ static class Program
     static readonly string[] Musts = new string[] { "node.exe", "local-server\\run.mjs", "dist\\tabletop\\index.js", Name + ".cmd", "installed.json", "Uninstall.exe" };
 
     static bool quiet;
+    static bool update;
 
     static string Local { get { return Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData); } }
     static string InstallDir { get { return Path.Combine(Local, "Programs", Name); } }
@@ -133,6 +136,7 @@ static class Program
         {
             string a = arg.ToLowerInvariant();
             if (a == "/quiet" || a == "-quiet" || a == "/q" || a == "/s") quiet = true;
+            if (a == "/update" || a == "-update") { quiet = true; update = true; }
         }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
@@ -151,6 +155,8 @@ static class Program
         try
         {
             if (!quiet && !Ask("Install " + Name + " " + Version + " on this computer, for you?\n\nIt goes in your own folder and needs no administrator.")) return 0;
+            // An update is started by the copy that's stopping to make way for it: give that a moment.
+            for (int i = 0; update && i < 60 && Running(InstallDir); i++) Thread.Sleep(500);
             if (Running(InstallDir)) throw new Exception(Name + " is running. Close its window, then run this installer again.");
 
             if (quiet) Unpack(null);
@@ -173,7 +179,7 @@ static class Program
             Shortcut(StartMenuLink);
             Shortcut(DesktopLink);
             Register();
-            Log("Installed " + Version + " in " + InstallDir);
+            Log((update ? "Updated to " : "Installed ") + Version + " in " + InstallDir);
 
             if (!quiet)
             {
@@ -190,9 +196,28 @@ static class Program
         }
     }
 
+    /** Moves a folder, trying again for a few seconds: a scanner or the system may hold a file in it a moment. */
+    static void MoveFolder(string from, string to)
+    {
+        for (int i = 0; ; i++)
+        {
+            try
+            {
+                Directory.Move(from, to);
+                return;
+            }
+            catch (Exception)
+            {
+                if (i >= 24) throw;
+                Thread.Sleep(500);
+            }
+        }
+    }
+
     /**
      * Unpacks the folder this program carries, beside where it goes, checks it's whole, then
-     * swaps it in: a failure half way leaves an older copy working.
+     * swaps it in: a failure half way leaves an older copy working. The older copy is set
+     * aside until the new one is in its place, and put back if that doesn't happen.
      */
     static void Unpack(BackgroundWorker worker)
     {
@@ -229,8 +254,21 @@ static class Program
             }
             foreach (string must in Musts)
                 if (!File.Exists(Path.Combine(fresh, must))) throw new Exception("The installer is incomplete: " + must + " is missing.");
-            DeleteFolder(InstallDir);
-            Directory.Move(fresh, InstallDir);
+            string aside = InstallDir + ".old";
+            DeleteFolder(aside);
+            bool had = Directory.Exists(InstallDir);
+            if (had) MoveFolder(InstallDir, aside);
+            try
+            {
+                MoveFolder(fresh, InstallDir);
+            }
+            catch
+            {
+                if (had && !Directory.Exists(InstallDir)) try { Directory.Move(aside, InstallDir); } catch { }
+                throw;
+            }
+            // The new one is in: the older copy can go. If something still holds a file of it, that isn't a failure.
+            try { DeleteFolder(aside); } catch (Exception e) { Log("Couldn't clear " + aside + ": " + e.Message); }
         }
         catch
         {

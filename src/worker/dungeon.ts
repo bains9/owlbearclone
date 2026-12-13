@@ -1,4 +1,5 @@
-// Dungeon (the map maker; a table that has one says where it is in DUNGEON_URL) signs in with
+// Dungeon (the map maker; a table that has one says where it is in DUNGEON_URL, or, run on a GM's
+// own computer with Dungeon beside it, at which port: DUNGEON_PORT) signs in with
 // Table's GM sign-in. Table's cookie stays on Table's own address, so Dungeon keeps a session
 // of its own, and only Table can make or check one:
 // 1. Dungeon, with no session, sends the browser to /api/dungeon/hop here.
@@ -15,7 +16,7 @@
 import { randomId } from "../shared/ids";
 import { b64urlText, fromB64urlText, gmEmails, gmWho, sessionValue, sessionWho, signWith, verifyWith } from "./auth";
 import type { GmWho } from "./auth";
-import { tableSettings } from "./table";
+import { dungeonFor } from "./table";
 
 const SITE = "dungeon|";
 const HOP_MS = 60_000;
@@ -78,7 +79,8 @@ function redirect(location: string): Response {
 
 /** GET /api/dungeon/hop?to=<path on Dungeon>: step 2 above. Null on a table with no Dungeon: there's nowhere to send anyone. */
 export async function dungeonHop(request: Request, env: Env, url: URL): Promise<Response | null> {
-  const { dungeon } = tableSettings(env);
+  // Where Dungeon is from the address this came to: one that was set, or the Dungeon beside a table on a GM's own computer.
+  const dungeon = dungeonFor(env, url);
   if (!dungeon) return null;
   const to = dungeonPath(url.searchParams.get("to"));
   const who = await gmWho(request, env);

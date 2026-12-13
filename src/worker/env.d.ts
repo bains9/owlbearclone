@@ -11,4 +11,8 @@ interface Env {
   PLAIN_HTTP?: string;
   /** With that: where its other devices open it, for links copied on the GM's own computer ("http://192.168.1.20:5230"). */
   HOME_ADDRESS?: string;
+  /** Set by the local server (local-server/run.mjs), and so never on a deployed table: this table runs on its GM's own computer. */
+  LOCAL_SERVER?: string;
+  /** There too, with Dungeon installed beside it: the port Dungeon is on, on that same computer. */
+  DUNGEON_PORT?: number | string;
 }

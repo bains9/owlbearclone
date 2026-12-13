@@ -7,6 +7,10 @@
 //   gmPassword    the GM's password, asked for on the first run. It's kept as written, because
 //                 the app compares what's typed with it: the file is for this user alone
 //   loadingLines  lines shown under "Loading map…", one at a time (none by default)
+//   dungeonPort   where Dungeon (the map maker) listens, when it's installed beside the app.
+//                 Not there by default: the port after `port`
+//   updates       "off": never ask whether there's a newer version (update.mjs). Not there by
+//                 default: it asks when it starts
 //
 // The data folder also holds everything the app keeps (data/): rooms, uploaded files, the
 // table's own things. Copying the whole folder, with the server stopped, is a backup of it all.
@@ -43,6 +47,9 @@ export function cleanSettings(raw) {
     share: SHARES.includes(o.share) ? o.share : DEFAULTS.share,
     gmPassword: typeof o.gmPassword === "string" ? o.gmPassword : "",
     loadingLines: Array.isArray(o.loadingLines) ? o.loadingLines.filter((l) => typeof l === "string" && l.trim() !== "") : [],
+    // Kept only when they were set: a file nobody touched stays as short as it was.
+    ...(Number.isInteger(o.dungeonPort) && o.dungeonPort > 0 && o.dungeonPort < 65536 ? { dungeonPort: o.dungeonPort } : {}),
+    ...(o.updates === "off" ? { updates: "off" } : {}),
   };
 }
 

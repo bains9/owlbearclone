@@ -27,6 +27,7 @@
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.60.2",
     "happy-dom": "^21.0.4",
+    "miniflare": "5.20261019.2-beta",
     "playwright-core": "^1.52.0",
     "typescript": "~5.9.3",
     "vite": "^8.3.1",

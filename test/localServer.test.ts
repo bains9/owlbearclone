@@ -23,6 +23,8 @@ interface WorkerOptions {
   durableObjects: Record<string, { className: string; useSQLite: boolean }>;
   r2Buckets: Record<string, { id: string }>;
   bindings: Record<string, unknown>;
+  serviceBindings?: Record<string, { name: string; entrypoint?: string }>;
+  unsafeDirectSockets?: { host: string; port: number }[];
   assets?: { directory: string; binding: string; routerConfig: Record<string, boolean>; assetConfig: Record<string, unknown> };
 }
 interface Settings {
@@ -30,10 +32,16 @@ interface Settings {
   share: string;
   gmPassword: string;
   loadingLines: string[];
+  dungeonPort?: number;
+  updates?: string;
 }
 interface Options {
   workerOptions(appDir: string): { options: WorkerOptions; crons: string[] };
-  serverOptions(o: { appDir: string; dataDir: string; settings: Settings; address?: string }): { runtime: Runtime; crons: string[]; home: boolean };
+  serverOptions(o: { appDir: string; dataDir: string; settings: Settings; address?: string; dungeonDir?: string | null }): { runtime: Runtime; crons: string[]; home: boolean; dungeonPort: number | null };
+  dungeonOptions(dungeonDir: string | null | undefined, app?: string): WorkerOptions | null;
+  dungeonPortFor(settings: { port: number; dungeonPort?: number }): number;
+  portableDungeonConfig(cfg: Record<string, unknown>): Record<string, unknown>;
+  DUNGEON_WORKER: string;
   untilCron(cron: string, now?: number): number | null;
   homeAddresses(interfaces: Record<string, { address: string; family: string | number; internal: boolean }[] | undefined>, port: number | string, main?: string | null): string[];
 }
@@ -63,6 +71,7 @@ const fs = (await import(/* @vite-ignore */ "node:" + "fs")) as {
   mkdirSync(path: string, o: { recursive: boolean }): void;
   writeFileSync(path: string, data: string): void;
   readFileSync(path: string | URL, encoding: "utf8"): string;
+  existsSync(path: string | URL): boolean;
   rmSync(path: string, o: { recursive: boolean; force: boolean }): void;
 };
 const os = (await import(/* @vite-ignore */ "node:" + "os")) as { tmpdir(): string };
@@ -100,6 +109,25 @@ const BUILT = {
   services: [],
 };
 
+/** A folder shaped like a Dungeon built beside the app (package.mjs), with this as its dungeon/wrangler.json. */
+function builtDungeon(config: Record<string, unknown>): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tabletop-dungeon-"));
+  made.push(dir);
+  fs.mkdirSync(path.join(dir, "dungeon"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "dungeon", "wrangler.json"), JSON.stringify(config));
+  return dir;
+}
+
+/** Dungeon as it's packed: what its own description says, less where one table's Dungeon is served. */
+const DUNGEON = {
+  name: "dungeon",
+  main: "index.js",
+  compatibility_date: "2026-09-01",
+  assets: { directory: "../client", binding: "ASSETS", not_found_handling: "single-page-application", run_worker_first: true },
+  r2_buckets: [{ binding: "MAPS", bucket_name: "dungeon-maps" }],
+  services: [{ binding: "TABLE", service: "tabletop", entrypoint: "DungeonGate" }],
+};
+
 describe("where plain HTTP is allowed", () => {
   it("always on this computer itself", () => {
     for (const h of ["localhost", "LOCALHOST", "player.localhost", "127.0.0.1"]) expect(isThisComputer(h), h).toBe(true);
@@ -128,6 +156,17 @@ describe("where plain HTTP is allowed", () => {
     // Never an address out on the internet, whatever the setting.
     expect(plainHttpOk(at("table.example.com"), HOME_NETWORK)).toBe(false);
     expect(plainHttpOk(at("8.8.8.8"), HOME_NETWORK)).toBe(false);
+  });
+
+  it("is one file, which Dungeon has a copy of: the two must say the same", () => {
+    // Dungeon's Worker lets a home network in on the same terms (its worker/plainHttp.ts is this file, copied).
+    // Checked when Dungeon's code is on this computer: DUNGEON_DIR, or Dungeon next to Tabletop.
+    const dir = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.DUNGEON_DIR;
+    const dungeon = dir ? new URL(`file:///${dir.replace(/\\/g, "/").replace(/^\/+/, "").replace(/\/?$/, "/")}`) : new URL("../../dungeon/", import.meta.url);
+    const copy = new URL("worker/plainHttp.ts", dungeon);
+    if (!fs.existsSync(copy)) return; // No Dungeon here, or one from before it could run beside a table at home.
+    const plain = (url: URL) => fs.readFileSync(url, "utf8").replace(/\r\n/g, "\n");
+    expect(plain(copy), "Dungeon's worker/plainHttp.ts differs from src/worker/plainHttp.ts: copy this one over it").toBe(plain(new URL("../src/worker/plainHttp.ts", import.meta.url)));
   });
 
   it("is what the Worker goes by, for the redirect and for the GM's cookie", () => {
@@ -195,7 +234,9 @@ describe("the local server's options", () => {
     expect(alone.home).toBe(false);
     expect(alone.runtime.host).toBe("127.0.0.1");
     expect(alone.runtime.port).toBe(5230);
-    expect(alone.runtime.workers[0].bindings).toEqual({ GM_PASSWORD: "a long password" });
+    expect(alone.runtime.workers[0].bindings).toEqual({ GM_PASSWORD: "a long password", LOCAL_SERVER: "yes" });
+    expect(alone.dungeonPort).toBeNull();
+    expect(alone.runtime.workers).toHaveLength(1);
     expect(alone.runtime.resourcePersistencePath).toBe(path.join("/data", "data"));
     // Nothing is asked of Cloudflare, or told to it.
     expect(alone.runtime.cf).toBe(false);
@@ -205,12 +246,82 @@ describe("the local server's options", () => {
     const shared = options.serverOptions({ appDir: app, dataDir: "/data", settings: { ...settings, share: "home-network", loadingLines: ["One.", "Two."] } });
     expect(shared.home).toBe(true);
     expect(shared.runtime.host).toBe("0.0.0.0");
-    expect(shared.runtime.workers[0].bindings).toEqual({ GM_PASSWORD: "a long password", LOADING_LINES: ["One.", "Two."], PLAIN_HTTP: HOME_NETWORK });
+    expect(shared.runtime.workers[0].bindings).toEqual({ GM_PASSWORD: "a long password", LOCAL_SERVER: "yes", LOADING_LINES: ["One.", "Two."], PLAIN_HTTP: HOME_NETWORK });
 
     // Where that network opens it goes along too, for links; a table kept to this computer is never told.
     const at = "http://192.168.1.20:5230";
-    expect(options.serverOptions({ appDir: app, dataDir: "/data", settings: { ...settings, share: "home-network" }, address: at }).runtime.workers[0].bindings).toEqual({ GM_PASSWORD: "a long password", PLAIN_HTTP: HOME_NETWORK, HOME_ADDRESS: at });
-    expect(options.serverOptions({ appDir: app, dataDir: "/data", settings, address: at }).runtime.workers[0].bindings).toEqual({ GM_PASSWORD: "a long password" });
+    expect(options.serverOptions({ appDir: app, dataDir: "/data", settings: { ...settings, share: "home-network" }, address: at }).runtime.workers[0].bindings).toEqual({ GM_PASSWORD: "a long password", LOCAL_SERVER: "yes", PLAIN_HTTP: HOME_NETWORK, HOME_ADDRESS: at });
+    expect(options.serverOptions({ appDir: app, dataDir: "/data", settings, address: at }).runtime.workers[0].bindings).toEqual({ GM_PASSWORD: "a long password", LOCAL_SERVER: "yes" });
+  });
+
+  it("run Dungeon beside the app when a built one is there: its own port, the app's sign-in, the same data folder", () => {
+    const app = builtApp(BUILT);
+    const dungeonDir = builtDungeon(DUNGEON);
+    const settings: Settings = { port: 5230, share: "this-computer", gmPassword: "a long password", loadingLines: [] };
+    const both = options.serverOptions({ appDir: app, dataDir: "/data", settings, dungeonDir });
+    expect(both.dungeonPort).toBe(5231);
+    expect(both.runtime.workers.map((w) => w.name)).toEqual(["tabletop", "dungeon"]);
+    const [table, dungeon] = both.runtime.workers;
+    // Each is told the other's port and nothing more: both are this computer, by whatever name a browser used.
+    expect(table.bindings).toEqual({ GM_PASSWORD: "a long password", LOCAL_SERVER: "yes", DUNGEON_PORT: 5231 });
+    expect(dungeon.bindings).toEqual({ TABLE_PORT: 5230 });
+    // Dungeon asks the app who's signed in, Worker to Worker, and has its own way in at its port.
+    expect(dungeon.serviceBindings).toEqual({ TABLE: { name: "tabletop", entrypoint: "DungeonGate" } });
+    expect(dungeon.unsafeDirectSockets).toEqual([{ host: "127.0.0.1", port: 5231 }]);
+    expect(dungeon.modules).toEqual([{ type: "ESModule", path: path.join(dungeonDir, "dungeon", "index.js") }]);
+    expect(dungeon.assets?.directory).toBe(path.resolve(dungeonDir, "client"));
+    expect(dungeon.assets?.routerConfig).toEqual({ has_user_worker: true, invoke_user_worker_ahead_of_assets: true });
+    // Its maps are in the same data folder, and the app's backups take them too.
+    expect(dungeon.r2Buckets).toEqual({ MAPS: { id: "dungeon-maps" } });
+    expect(table.r2Buckets).toEqual({ FILES: { id: "tabletop-files" }, DUNGEON_MAPS: { id: "dungeon-maps" } });
+
+    // Shared with the home network, Dungeon listens to it too, and lets its addresses stay on plain HTTP as the app does.
+    const shared = options.serverOptions({ appDir: app, dataDir: "/data", settings: { ...settings, share: "home-network", port: 8080, dungeonPort: 9000 }, dungeonDir });
+    expect(shared.dungeonPort).toBe(9000);
+    expect(shared.runtime.workers[1].bindings).toEqual({ TABLE_PORT: 8080, PLAIN_HTTP: HOME_NETWORK });
+    expect(shared.runtime.workers[1].unsafeDirectSockets).toEqual([{ host: "0.0.0.0", port: 9000 }]);
+    expect(shared.runtime.workers[0].bindings.DUNGEON_PORT).toBe(9000);
+
+    // With no Dungeon there (a checkout, an installer made without it), the app is as it was.
+    const empty = fs.mkdtempSync(path.join(os.tmpdir(), "tabletop-dungeon-"));
+    made.push(empty);
+    for (const none of [null, undefined, empty]) {
+      const alone = options.serverOptions({ appDir: app, dataDir: "/data", settings, dungeonDir: none });
+      expect(alone.dungeonPort).toBeNull();
+      expect(alone.runtime.workers).toHaveLength(1);
+      expect(alone.runtime.workers[0].bindings).toEqual({ GM_PASSWORD: "a long password", LOCAL_SERVER: "yes" });
+      expect(alone.runtime.workers[0].r2Buckets).toEqual({ FILES: { id: "tabletop-files" } });
+    }
+  });
+
+  it("give Dungeon the port after the app's, unless another is chosen", () => {
+    expect(options.dungeonPortFor({ port: 5230 })).toBe(5231);
+    expect(options.dungeonPortFor({ port: 8080, dungeonPort: 9000 })).toBe(9000);
+    // Never the app's own, and never past the last port there is.
+    expect(options.dungeonPortFor({ port: 8080, dungeonPort: 8080 })).toBe(8081);
+    expect(options.dungeonPortFor({ port: 65535 })).toBe(65534);
+  });
+
+  it("take only a Dungeon that signs in through the app beside it", () => {
+    expect(options.dungeonOptions(null)).toBeNull();
+    expect(() => options.dungeonOptions(builtDungeon({ ...DUNGEON, services: [{ binding: "TABLE", service: "another-table", entrypoint: "DungeonGate" }] }))).toThrow(/asks for "another-table"/);
+    expect(() => options.dungeonOptions(builtDungeon({ ...DUNGEON, services: [] }))).toThrow(/doesn't sign in through Table/);
+    expect(() => options.dungeonOptions(builtDungeon({ ...DUNGEON, kv_namespaces: [{ binding: "KV", id: "x" }] }))).toThrow(/This Dungeon needs kv_namespaces/);
+  });
+
+  it("pack Dungeon's description without where anyone's Dungeon is served", () => {
+    const packed = options.portableDungeonConfig({
+      ...DUNGEON,
+      main: "./worker/index.ts",
+      assets: { ...DUNGEON.assets, directory: "./dist" },
+      workers_dev: false,
+      routes: [{ pattern: "dungeon.example.test", custom_domain: true }],
+      vars: { TABLE_URL: "https://table.example.test" },
+      observability: { enabled: true },
+      $schema: "node_modules/wrangler/config-schema.json",
+    });
+    expect(packed).toEqual(DUNGEON);
+    expect(JSON.stringify(packed)).not.toMatch(/example\.test|routes|vars|TABLE_URL/);
   });
 
   it("know when the nightly job is next due", () => {
@@ -322,6 +433,9 @@ describe("the local server's settings", () => {
     expect(settingsOf.cleanSettings(null)).toEqual(settingsOf.DEFAULTS);
     expect(settingsOf.cleanSettings({ port: "80", share: "everyone", gmPassword: 7, loadingLines: "x" })).toEqual(settingsOf.DEFAULTS);
     expect(settingsOf.cleanSettings({ port: 70000 }).port).toBe(5230);
+    // Dungeon's port and "don't ask about updates" are only there once someone sets them.
+    expect(settingsOf.cleanSettings({ dungeonPort: 9000, updates: "off" })).toEqual({ ...settingsOf.DEFAULTS, dungeonPort: 9000, updates: "off" });
+    for (const odd of [{ dungeonPort: "9000" }, { dungeonPort: 0 }, { dungeonPort: 70000 }, { updates: "on" }, { updates: true }]) expect(settingsOf.cleanSettings(odd), JSON.stringify(odd)).toEqual(settingsOf.DEFAULTS);
     expect(settingsOf.cleanSettings({ port: 8080, share: "home-network", gmPassword: "a long password", loadingLines: ["One.", "", 7, "  ", "Two."], extra: 1 })).toEqual({
       port: 8080,
       share: "home-network",

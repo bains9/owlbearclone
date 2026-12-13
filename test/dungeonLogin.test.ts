@@ -64,6 +64,28 @@ const hop = (cookie: string | null, query = "") =>
   );
 const codeFrom = (res: Response) => new URL(res.headers.get("Location")!).searchParams.get("code")!;
 
+describe("a Dungeon beside the table, on a GM's own computer", () => {
+  const at = (address: string, cookie: string | null) => dungeon.dungeonHop(new Request(address, cookie ? { headers: { Cookie: cookie } } : {}), env, new URL(address));
+
+  it("gets its code at the same computer's other port, by whatever name the browser used", async () => {
+    (env as { DUNGEON_URL?: string }).DUNGEON_URL = undefined;
+    (env as { DUNGEON_PORT?: number }).DUNGEON_PORT = 5231;
+    const cookie = await tableCookie(PASSWORD_GM);
+    for (const host of ["localhost", "127.0.0.1", "192.168.1.20", "gamebox.local"]) {
+      const res = await at(`http://${host}:5230/api/dungeon/hop?to=%2Fguide`, cookie);
+      expect(res.status, host).toBe(303);
+      const back = new URL(res.headers.get("Location")!);
+      expect(back.origin, host).toBe(`http://${host}:5231`);
+      expect(back.pathname).toBe("/auth/table");
+      expect(back.searchParams.get("to")).toBe("/guide");
+      expect(await dungeon.redeemHop(env, back.searchParams.get("code")!), host).toMatch(/^v1\./);
+    }
+    // A stranger is sent to sign in on the table first, as anywhere.
+    const stranger = await at("http://192.168.1.20:5230/api/dungeon/hop", null);
+    expect(stranger.headers.get("Location")).toBe("/?then=dungeon");
+  });
+});
+
 describe("a table with no Dungeon", () => {
   it("has no hop: there's nowhere to send anyone, signed in or not", async () => {
     const cookie = await tableCookie(PASSWORD_GM);

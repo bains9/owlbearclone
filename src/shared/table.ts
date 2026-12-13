@@ -3,10 +3,20 @@
 // table is deployed (the Worker's DUNGEON_URL and LOADING_LINES: see the README), read by the
 // server (worker/table.ts) and passed to the page when it asks who it is (/api/me) and when it
 // joins a room (the hello message). A table with neither set has no Dungeon button and no line.
+//
+// A table run on a GM's own computer (local-server/) has settings of its own kind, which that
+// server sets and a deployed table never has: the Dungeon installed beside it (dungeonPort) and
+// the address its home network knows it by (home).
 
 export interface TableSettings {
   /** Dungeon's address, as "https://dungeon.example.com/", or null for a table without one. */
   dungeon: string | null;
+  /**
+   * For a table run on a GM's own computer with Dungeon installed beside it (local-server/):
+   * the port Dungeon is on there. That Dungeon has no address to set: it's the same computer,
+   * by whatever name a browser reached the table (dungeonAddress). Null for every other table.
+   */
+  dungeonPort: number | null;
   /** The lines shown under "Loading map…", one at a time. Empty for none. */
   lines: string[];
   /**
@@ -16,7 +26,7 @@ export interface TableSettings {
   home: string | null;
 }
 
-export const NO_TABLE_SETTINGS: TableSettings = { dungeon: null, lines: [], home: null };
+export const NO_TABLE_SETTINGS: TableSettings = { dungeon: null, dungeonPort: null, lines: [], home: null };
 
 export const TABLE_LIMITS = { lines: 100, line: 200 } as const;
 
@@ -41,6 +51,32 @@ export function cleanDungeonUrl(raw: unknown): string | null {
   if (url.username || url.password) return null;
   if (url.protocol !== "https:" && !(url.protocol === "http:" && isLocalHost(url.hostname))) return null;
   return `${url.origin}/`;
+}
+
+/** A port from whatever was set (a number, or one in text), or null. */
+export function cleanPort(raw: unknown): number | null {
+  const port = typeof raw === "number" ? raw : typeof raw === "string" && /^\d{1,5}$/.test(raw.trim()) ? Number(raw.trim()) : NaN;
+  return Number.isInteger(port) && port > 0 && port < 65536 ? port : null;
+}
+
+/** Where a page is, as much as finding the Dungeon beside it needs: `location`, or a request's URL. */
+export interface Here {
+  protocol: string;
+  hostname: string;
+}
+
+/**
+ * Where a table's Dungeon is, for someone who has the table open at `here`: the address that
+ * was set or, with Dungeon beside it on a GM's own computer, that computer at Dungeon's port,
+ * by the name `here` has for it ("http://192.168.1.20:5231/" for a phone on the home network,
+ * "http://localhost:5231/" on the computer itself). Null for a table without one.
+ */
+export function dungeonAddress(set: { dungeon?: unknown; dungeonPort?: unknown } | null | undefined, here: Here | null | undefined): string | null {
+  const fixed = cleanDungeonUrl(set?.dungeon);
+  if (fixed) return fixed;
+  const port = cleanPort(set?.dungeonPort);
+  if (port === null || !here || !here.hostname || !/^https?:$/.test(here.protocol)) return null;
+  return `${here.protocol}//${here.hostname}:${port}/`;
 }
 
 /**
@@ -85,8 +121,12 @@ export function cleanHomeAddress(raw: unknown): string | null {
   }
 }
 
-/** Settings as a page keeps them, from whatever the server sent. */
-export function cleanTableSettings(raw: unknown): TableSettings {
-  const o = (typeof raw === "object" && raw !== null ? raw : {}) as { dungeon?: unknown; lines?: unknown; home?: unknown };
-  return { dungeon: cleanDungeonUrl(o.dungeon), lines: cleanLines(o.lines), home: cleanHomeAddress(o.home) };
+/**
+ * Settings as a page keeps them, from whatever the server sent. Given where the page is, its
+ * `dungeon` is where Dungeon is from there: a Dungeon beside the table as well as one with an
+ * address of its own (dungeonAddress), so the page has one thing to look at.
+ */
+export function cleanTableSettings(raw: unknown, here: Here | null = null): TableSettings {
+  const o = (typeof raw === "object" && raw !== null ? raw : {}) as { dungeon?: unknown; dungeonPort?: unknown; lines?: unknown; home?: unknown };
+  return { dungeon: dungeonAddress(o, here), dungeonPort: cleanPort(o.dungeonPort), lines: cleanLines(o.lines), home: cleanHomeAddress(o.home) };
 }

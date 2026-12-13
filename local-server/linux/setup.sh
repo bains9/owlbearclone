@@ -4,6 +4,8 @@
 #   sh __SETUP__-__VERSION__-linux-x64.sh            asks once, then installs
 #   sh __SETUP__-__VERSION__-linux-x64.sh --yes      installs without asking
 #   sh __SETUP__-__VERSION__-linux-x64.sh --unpack <folder>   only unpacks it there, to look at
+#   sh __SETUP__-__VERSION__-linux-x64.sh --update   as a copy puts in a newer version it fetched:
+#                                                   without asking, once that copy has stopped
 #
 # It carries the whole program folder after its last line, and puts it in ~/.local/lib/__COMMAND__
 # for the person running it alone. It adds the command __COMMAND__ in ~/.local/bin, and an entry
@@ -28,16 +30,21 @@ packed() { tail -c "$BYTES" "$0"; }
 
 ask=yes
 unpack=
+update=
 while [ $# -gt 0 ]; do
   case "$1" in
     --yes | -y | --quiet) ask= ;;
+    --update)
+      ask=
+      update=yes
+      ;;
     --unpack)
       [ $# -ge 2 ] || fail '--unpack needs a folder after it.'
       unpack=$2
       shift
       ;;
     --help | -h)
-      sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *) fail "Not an option: $1. Try --help." ;;
@@ -87,16 +94,30 @@ if [ -n "$ask" ]; then
 fi
 
 # A copy that's running isn't replaced under it.
-for exe in /proc/[0-9]*/exe; do
-  case "$(readlink "$exe" 2>/dev/null || true)" in
-    "$dir"/*) fail "$NAME is running. Stop it (Ctrl+C in its terminal), then run this again." ;;
-  esac
-done
+running() {
+  for exe in /proc/[0-9]*/exe; do
+    case "$(readlink "$exe" 2>/dev/null || true)" in
+      "$dir"/*) return 0 ;;
+    esac
+  done
+  return 1
+}
+# An update is started by the copy that's stopping to make way for it: give that a moment.
+if [ -n "$update" ]; then
+  tries=0
+  while running && [ "$tries" -lt 30 ]; do
+    sleep 1
+    tries=$((tries + 1))
+  done
+fi
+if running; then fail "$NAME is running. Stop it (Ctrl+C in its terminal), then run this again."; fi
 # Only an earlier copy of this is ever replaced.
 if [ -e "$dir" ] && [ ! -f "$dir/installed.json" ]; then fail "$dir is there already, and isn't a copy of $NAME."; fi
 
 # Unpacked beside where it goes, checked, then swapped in: a failure half way leaves an older copy working.
+# The older copy is set aside until the new one is in its place, and put back if that doesn't happen.
 fresh="$dir.new"
+aside="$dir.old"
 rm -rf "$fresh"
 mkdir -p "$fresh"
 trap 'rm -rf "$fresh"' EXIT
@@ -108,9 +129,14 @@ done
 "$fresh/node" --version >/dev/null 2>&1 || fail 'The Node it carries does not run on this system.'
 runtime="$fresh/node_modules/@cloudflare/workerd-linux-64/bin/workerd"
 "$runtime" --version >/dev/null 2>&1 || fail 'The runtime it carries does not run on this system. It needs a Linux from 2022 or later (glibc 2.35), and not Alpine.'
-rm -rf "$dir"
-mv "$fresh" "$dir"
+rm -rf "$aside"
+if [ -e "$dir" ]; then mv "$dir" "$aside"; fi
+if ! mv "$fresh" "$dir"; then
+  if [ -e "$aside" ] && [ ! -e "$dir" ]; then mv "$aside" "$dir"; fi
+  fail "It couldn't be put in $dir."
+fi
 trap - EXIT
+rm -rf "$aside" || true
 
 # The command, unless something else already has the name.
 mkdir -p "$bin"

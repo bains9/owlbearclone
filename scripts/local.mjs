@@ -6,6 +6,8 @@
 //                    served, its own settings (DUNGEON_URL, LOADING_LINES), any extra bindings
 //   "private_words"  words that must never appear in the files (scripts/private-words.mjs)
 //   "env"            settings for this computer's tests and scripts (folders of private maps)
+//   "updates"        for whoever publishes the app people install (local-server/release.mjs):
+//                    where new versions are put and looked for, and the key they're signed with
 //
 // Looked for in this checkout first and then, in a git worktree, in the main checkout, so one
 // file serves every worktree. LOCAL_SETTINGS names another file altogether, and
@@ -109,7 +111,7 @@ export function readLocal(root = ROOT, env = process.env) {
     throw new Error(`${path} isn't valid JSON: ${err.message}`);
   }
   if (!isObject(raw)) throw new Error(`${path} must hold one object.`);
-  const { wrangler = {}, private_words: privateWords = [], env: vars = {} } = raw;
+  const { wrangler = {}, private_words: privateWords = [], env: vars = {}, updates = null } = raw;
   if (!isObject(wrangler)) throw new Error(`${path}: "wrangler" must be an object.`);
   if (!Array.isArray(privateWords) || privateWords.some((w) => typeof w !== "string")) {
     throw new Error(`${path}: "private_words" must be a list of words.`);
@@ -117,7 +119,10 @@ export function readLocal(root = ROOT, env = process.env) {
   if (!isObject(vars) || Object.values(vars).some((v) => typeof v !== "string")) {
     throw new Error(`${path}: "env" must be an object of names and text values.`);
   }
-  return { path, wrangler, privateWords, env: vars };
+  if (updates !== null && (!isObject(updates) || Object.values(updates).some((v) => typeof v !== "string"))) {
+    throw new Error(`${path}: "updates" must be an object of names and text values.`);
+  }
+  return { path, wrangler, privateWords, env: vars, updates };
 }
 
 /**

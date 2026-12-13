@@ -2278,10 +2278,11 @@ export class Room extends DurableObject<Env> {
     const explored: Record<string, { key: string; bits: string }> = {};
     for (const s of scenes) if (s.vision?.on) Object.assign(explored, this.exploredMaps(s.id));
     // This table's own settings (shared/table.ts): its loading lines for everyone, and for the GM where its
-    // Dungeon is and, for a table run at home, the address to give out.
-    const { dungeon, lines, home } = tableSettings(this.env);
+    // Dungeon is (its address, or its port beside a table run on the GM's own computer: the page works out the
+    // rest from where it is) and, for a table run at home, the address to give out.
+    const { dungeon, dungeonPort, lines, home } = tableSettings(this.env);
     const gm = conn.role === "gm";
-    const table = { ...(lines.length ? { lines } : {}), ...(dungeon && gm ? { dungeon } : {}), ...(home && gm ? { home } : {}) };
+    const table = { ...(lines.length ? { lines } : {}), ...(dungeon && gm ? { dungeon } : {}), ...(dungeonPort && gm ? { dungeonPort } : {}), ...(home && gm ? { home } : {}) };
     return {
       t: "hello",
       you: publicPlayer(conn),

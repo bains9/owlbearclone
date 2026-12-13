@@ -189,7 +189,7 @@ export type ServerMsg =
        * This table's own settings, when it has any (shared/table.ts): the lines it shows under
        * "Loading map…", and, to the GM only, where its Dungeon is.
        */
-      table?: { lines?: string[]; dungeon?: string };
+      table?: { lines?: string[]; dungeon?: string; dungeonPort?: number; home?: string };
       /** GM only: the people sent to a scene apart from the party, userId to scene id. */
       placed?: Record<string, string>;
     }

@@ -114,11 +114,17 @@ export function listedSum(sums, file) {
   return `sha256-${sum}`;
 }
 
-/** The runtime's Linux build, the version this checkout's package-lock.json settled on. */
+/**
+ * The runtime's Linux build, as this checkout's package-lock.json has it: the same version as
+ * the runtime that's packed (`installed`). The lock may hold more than one (the build tools
+ * keep a runtime of their own), wherever each sits under node_modules.
+ */
 export function runtimeForLinux(lock, installed) {
-  const entry = lock.packages?.[`node_modules/${LINUX_RUNTIME}`];
-  if (!entry?.resolved?.startsWith("https://registry.npmjs.org/") || !entry.integrity?.startsWith("sha512-")) throw new Error(`package-lock.json doesn't say where ${LINUX_RUNTIME} is.`);
-  if (installed && installed !== entry.version) throw new Error(`The runtime installed here is ${installed}, and package-lock.json has ${entry.version} for Linux. Run npm ci first.`);
+  const all = Object.entries(lock.packages ?? {}).filter(([at]) => at === `node_modules/${LINUX_RUNTIME}` || at.endsWith(`/node_modules/${LINUX_RUNTIME}`));
+  if (!all.length) throw new Error(`package-lock.json doesn't say where ${LINUX_RUNTIME} is.`);
+  const [, entry] = (installed ? all.find(([, e]) => e.version === installed) : all.find(([at]) => at === `node_modules/${LINUX_RUNTIME}`)) ?? [];
+  if (!entry) throw new Error(`The runtime installed here is ${installed}, and package-lock.json has ${all.map(([, e]) => e.version).join(" and ")} for Linux. Run npm ci first.`);
+  if (!entry.resolved?.startsWith("https://registry.npmjs.org/") || !entry.integrity?.startsWith("sha512-")) throw new Error(`package-lock.json doesn't say where ${LINUX_RUNTIME} is.`);
   return { file: basename(new URL(entry.resolved).pathname), url: entry.resolved, checksum: entry.integrity, version: entry.version };
 }
 

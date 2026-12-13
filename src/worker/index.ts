@@ -25,7 +25,7 @@ import { finishGoogleSignIn, googleConfigured, startGoogleSignIn } from "./googl
 import { isThisComputer, plainHttpOk } from "./plainHttp";
 import { fileKey } from "./room";
 import { staticFile } from "./staticFiles";
-import { tableSettings } from "./table";
+import { dungeonFor, tableSettings } from "./table";
 import { MAX_UPLOAD_BYTES, uploadKind, uploadType } from "./uploads";
 
 export { BackupJob } from "./backupJob";
@@ -126,7 +126,7 @@ export default {
       url.protocol = "https:";
       return Response.redirect(url.toString(), 308);
     }
-    if (!url.pathname.startsWith("/api/")) return staticFile(request, env.ASSETS, tableSettings(env));
+    if (!url.pathname.startsWith("/api/")) return staticFile(request, env.ASSETS, { dungeon: dungeonFor(env, url) });
     try {
       return await route(request, env, url);
     } catch (err) {
@@ -179,9 +179,18 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
   }
 
   if (pathname === "/api/me" && method === "GET") {
-    // dungeon: where this table's Dungeon is, or null for a table without one; home: only a table run at home has it (shared/table.ts).
-    const { dungeon, home } = tableSettings(env);
-    return json({ gm: await isGm(request, env), configured: Boolean(env.GM_PASSWORD), google: googleConfigured(env), dungeon, ...(home ? { home } : {}) });
+    // dungeon: where this table's Dungeon is from here, or null for a table without one. The rest only a
+    // table run on its GM's own computer has: that it is one (local), the Dungeon beside it, its home address (shared/table.ts).
+    const { dungeonPort, home } = tableSettings(env);
+    return json({
+      gm: await isGm(request, env),
+      configured: Boolean(env.GM_PASSWORD),
+      google: googleConfigured(env),
+      dungeon: dungeonFor(env, url),
+      ...(dungeonPort ? { dungeonPort } : {}),
+      ...(home ? { home } : {}),
+      ...(env.LOCAL_SERVER ? { local: true } : {}),
+    });
   }
 
   // Which Tabletop this is, for a page whose files have gone (src/client/updated.ts).

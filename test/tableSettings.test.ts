@@ -2,8 +2,8 @@
 // "Loading map…". Neither is in the code: each is set where the table is deployed, cleaned by
 // the server (worker/table.ts), and passed to the page by /api/me and by a room's hello.
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { NO_TABLE_SETTINGS, TABLE_LIMITS, cleanDungeonUrl, cleanLines, cleanTableSettings } from "../src/shared/table";
-import { tableSettings } from "../src/worker/table";
+import { NO_TABLE_SETTINGS, TABLE_LIMITS, cleanDungeonUrl, cleanLines, cleanPort, cleanTableSettings, dungeonAddress } from "../src/shared/table";
+import { dungeonFor, tableSettings } from "../src/worker/table";
 import { linkOrigin, linksStayHere, setHomeAddress } from "../src/client/homeAddress";
 import { DEFAULT_GRID, DEFAULT_SETTINGS, GM_OWNER } from "../src/shared/sanitize";
 import type { Scene } from "../src/shared/types";
@@ -54,22 +54,62 @@ describe("a table's loading lines", () => {
 
 describe("a table's settings, from where it's deployed", () => {
   it("are read from the Worker's settings, set either way", () => {
-    expect(tableSettings({ DUNGEON_URL: "https://dungeon.example.test", LOADING_LINES: ["One.", "Two."] })).toEqual({ dungeon: "https://dungeon.example.test/", lines: ["One.", "Two."], home: null });
+    expect(tableSettings({ DUNGEON_URL: "https://dungeon.example.test", LOADING_LINES: ["One.", "Two."] })).toEqual({ dungeon: "https://dungeon.example.test/", lines: ["One.", "Two."], home: null, dungeonPort: null });
     // As secrets, both are text.
-    expect(tableSettings({ DUNGEON_URL: "https://dungeon.example.test/", LOADING_LINES: '["One.","Two."]' })).toEqual({ dungeon: "https://dungeon.example.test/", lines: ["One.", "Two."], home: null });
-    expect(tableSettings({ LOADING_LINES: "One.\nTwo." })).toEqual({ dungeon: null, lines: ["One.", "Two."], home: null });
+    expect(tableSettings({ DUNGEON_URL: "https://dungeon.example.test/", LOADING_LINES: '["One.","Two."]' })).toEqual({ dungeon: "https://dungeon.example.test/", lines: ["One.", "Two."], home: null, dungeonPort: null });
+    expect(tableSettings({ LOADING_LINES: "One.\nTwo." })).toEqual({ dungeon: null, lines: ["One.", "Two."], home: null, dungeonPort: null });
   });
 
   it("are none for a table that set none", () => {
     expect(tableSettings({})).toEqual(NO_TABLE_SETTINGS);
     expect(tableSettings(undefined)).toEqual(NO_TABLE_SETTINGS);
-    expect(tableSettings({ DUNGEON_URL: "", LOADING_LINES: "" })).toEqual({ dungeon: null, lines: [], home: null });
+    expect(tableSettings({ DUNGEON_URL: "", LOADING_LINES: "" })).toEqual({ dungeon: null, lines: [], home: null, dungeonPort: null });
   });
 
   it("are cleaned again by the page, whatever it was sent", () => {
-    expect(cleanTableSettings({ dungeon: "https://dungeon.example.test/", lines: ["One."] })).toEqual({ dungeon: "https://dungeon.example.test/", lines: ["One."], home: null });
+    expect(cleanTableSettings({ dungeon: "https://dungeon.example.test/", lines: ["One."] })).toEqual({ dungeon: "https://dungeon.example.test/", lines: ["One."], home: null, dungeonPort: null });
     for (const odd of [undefined, null, 7, "x", [], { dungeon: 7, lines: "x".repeat(0) }]) expect(cleanTableSettings(odd), String(odd)).toEqual(NO_TABLE_SETTINGS);
-    expect(cleanTableSettings({ dungeon: "javascript:alert(1)", lines: [7, "One."] })).toEqual({ dungeon: null, lines: ["One."], home: null });
+    expect(cleanTableSettings({ dungeon: "javascript:alert(1)", lines: [7, "One."] })).toEqual({ dungeon: null, lines: ["One."], home: null, dungeonPort: null });
+  });
+});
+
+describe("a Dungeon beside a table, on a GM's own computer", () => {
+  const at = (address: string) => new URL(address);
+
+  it("has a port and no address: it's the same computer, by whatever name the table was reached", () => {
+    const set = { dungeonPort: 5231 };
+    expect(dungeonAddress(set, at("http://localhost:5230/r/abc"))).toBe("http://localhost:5231/");
+    expect(dungeonAddress(set, at("http://192.168.1.20:5230/"))).toBe("http://192.168.1.20:5231/");
+    expect(dungeonAddress(set, at("http://gamebox.local:5230/"))).toBe("http://gamebox.local:5231/");
+    expect(dungeonAddress(set, at("http://[fd00::20]:5230/"))).toBe("http://[fd00::20]:5231/");
+    expect(dungeonAddress({ dungeonPort: "5231" }, at("http://127.0.0.1:5230/"))).toBe("http://127.0.0.1:5231/");
+    // An address that was set wins: that's a Dungeon served somewhere of its own.
+    expect(dungeonAddress({ dungeon: "https://dungeon.example.test", dungeonPort: 5231 }, at("http://localhost:5230/"))).toBe("https://dungeon.example.test/");
+    // Nowhere to be beside, or no port worth the name: no Dungeon.
+    expect(dungeonAddress(set, null)).toBeNull();
+    expect(dungeonAddress(set, { protocol: "file:", hostname: "" })).toBeNull();
+    for (const none of [undefined, null, {}, { dungeonPort: 0 }, { dungeonPort: 70000 }, { dungeonPort: 1.5 }, { dungeonPort: "x" }, { dungeonPort: "-1" }, { dungeonPort: [5231] }]) {
+      expect(dungeonAddress(none as never, at("http://localhost:5230/")), JSON.stringify(none)).toBeNull();
+    }
+    for (const [raw, port] of [[5231, 5231], ["8080", 8080], [" 81 ", 81], [0, null], ["0", null], [65536, null], ["1e3", null], [null, null], [true, null]] as const) expect(cleanPort(raw), String(raw)).toBe(port);
+  });
+
+  it("is set by the local server, and found from wherever a request came", () => {
+    expect(tableSettings({ DUNGEON_PORT: 5231 })).toEqual({ dungeon: null, dungeonPort: 5231, lines: [], home: null });
+    expect(tableSettings({ DUNGEON_PORT: "5231" }).dungeonPort).toBe(5231);
+    expect(dungeonFor({ DUNGEON_PORT: 5231 }, at("http://192.168.1.20:5230/api/me"))).toBe("http://192.168.1.20:5231/");
+    expect(dungeonFor({ DUNGEON_URL: "https://dungeon.example.test" }, at("https://table.example.test/"))).toBe("https://dungeon.example.test/");
+    // A deployed table sets neither of the local server's, and has no Dungeon unless it names one.
+    expect(dungeonFor({}, at("https://table.example.test/"))).toBeNull();
+    expect(dungeonFor(undefined, at("https://table.example.test/"))).toBeNull();
+  });
+
+  it("is where the page takes Dungeon to be, from where the page is", () => {
+    const here = { protocol: "http:", hostname: "192.168.1.20" };
+    expect(cleanTableSettings({ dungeonPort: 5231 }, here)).toEqual({ dungeon: "http://192.168.1.20:5231/", dungeonPort: 5231, lines: [], home: null });
+    // A page that can't say where it is (none of ours) has no Dungeon to show.
+    expect(cleanTableSettings({ dungeonPort: 5231 }).dungeon).toBeNull();
+    expect(cleanTableSettings({ dungeon: "https://dungeon.example.test/" }, here).dungeon).toBe("https://dungeon.example.test/");
   });
 });
 
@@ -119,8 +159,8 @@ describe("the code itself", () => {
 
   it("asks the server where Dungeon is, for the home page and for a room", async () => {
     const worker = await source("src/worker/index.ts");
-    expect(worker).toContain("const { dungeon, home } = tableSettings(env);");
-    expect(worker).toContain("return staticFile(request, env.ASSETS, tableSettings(env));");
+    expect(worker).toContain("dungeon: dungeonFor(env, url),");
+    expect(worker).toContain("return staticFile(request, env.ASSETS, { dungeon: dungeonFor(env, url) });");
     const link = await source("src/client/dungeonLink.ts");
     expect(link).not.toMatch(/https?:\/\/(?!dungeon\.example\.com)/);
   });
@@ -140,7 +180,7 @@ interface Conn {
 }
 
 interface RoomInside {
-  hello(conn: Conn): { t: string; table?: { lines?: string[]; dungeon?: string; home?: string } };
+  hello(conn: Conn): { t: string; table?: { lines?: string[]; dungeon?: string; dungeonPort?: number; home?: string } };
 }
 
 let RoomClass: { prototype: object };
@@ -200,6 +240,12 @@ describe("a room's hello", () => {
     expect(room({ DUNGEON_URL: "https://dungeon.example.test" }).hello(gm).table).toEqual({ dungeon: "https://dungeon.example.test/" });
     expect("table" in room({ DUNGEON_URL: "https://dungeon.example.test" }).hello(player)).toBe(false);
     expect(room({ LOADING_LINES: "One." }).hello(gm).table).toEqual({ lines: ["One."] });
+  });
+
+  it("tells the GM alone that Dungeon is beside the table, and at which port", () => {
+    const r = room({ DUNGEON_PORT: 5231, LOADING_LINES: ["One."] });
+    expect(r.hello(gm).table).toEqual({ lines: ["One."], dungeonPort: 5231 });
+    for (const c of [player, display]) expect(r.hello(c).table).toEqual({ lines: ["One."] });
   });
 
   it("tells the GM alone the address a home table's links use", () => {

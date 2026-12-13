@@ -9,3 +9,6 @@ local.jsonc
 
 # What local-server/package.mjs builds for people to install.
 installers/
+
+# Dungeon, built beside the app for `npm run local` (local-server/package.mjs dungeon).
+dist-dungeon/

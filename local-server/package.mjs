@@ -5,6 +5,14 @@
 //   node local-server/package.mjs linux            the Linux one
 //   node local-server/package.mjs windows --keep   and leave the staged folder to look at
 //   node local-server/package.mjs list             what goes in, with sizes and licences
+//   node local-server/package.mjs dungeon          only builds Dungeon beside this checkout's app
+//                                                  (dist-dungeon/), for `npm run local`
+//
+// With either installer:
+//   --dungeon <folder>   the Dungeon checkout to pack (the map maker, a project of its own).
+//                        Without it, DUNGEON_DIR says where (set by hand or in local.jsonc);
+//                        with neither, or with --no-dungeon, the app goes out alone.
+//   --as <Name>          under another name, to try an installer beside a real copy.
 //
 // What goes in is the app as the code alone describes it: it's built with LOCAL_SETTINGS=none,
 // so nothing of one table's own (its address, its settings) is in what other people install,
@@ -21,17 +29,25 @@
 // made on Windows too: Node for Linux and the runtime's Linux build are fetched for it and
 // checked (linux.mjs). The staged folder can only be run on a Linux computer, so made anywhere
 // else it isn't, and that's said.
+//
+// Dungeon is built from its own checkout as it is there (nothing in that checkout is touched),
+// without the settings that say where one table's Dungeon is served.
+//
+// Updates: a copy looks for newer versions only if it's built with somewhere to look
+// (update.mjs). That's the builder's own affair, so it comes from local.jsonc's "updates" and
+// is never in the code; release.mjs publishes what these installers then find.
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findPrivateWords } from "../scripts/private-words.mjs";
-import { readLocal } from "../scripts/local.mjs";
+import { localEnv, parseJsonc, readLocal } from "../scripts/local.mjs";
 import { LINUX_RUNTIME, folderFiles, linuxPieces, selfExtracting, shellText } from "./linux.mjs";
-import { portableConfig } from "./options.mjs";
+import { DUNGEON_WORKER, portableConfig, portableDungeonConfig } from "./options.mjs";
 import { PRODUCT, stamp } from "./product.mjs";
 import { DATA_FOLDER } from "./settings.mjs";
 
@@ -39,7 +55,10 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..");
 
 /** The local server's own files that go in (beside this script). */
-export const SERVER_FILES = ["run.mjs", "options.mjs", "private.mjs", "settings.mjs"];
+export const SERVER_FILES = ["run.mjs", "options.mjs", "private.mjs", "settings.mjs", "update.mjs"];
+
+/** Where Dungeon goes in the folder, beside the app's dist/ (the launcher looks for it there). */
+export const DUNGEON_FOLDER = "dist-dungeon";
 
 /**
  * Packages the runtime lists but the app never reaches: sharp (and the image library it
@@ -144,12 +163,94 @@ function buildPlain() {
   return dist;
 }
 
-function commit() {
+function commit(root = ROOT) {
   try {
-    return execFileSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   } catch {
     return "";
   }
+}
+
+/** What a build made now is called, and when it was made (which is how one build is known to be newer than another). */
+export function buildNow(now = new Date()) {
+  return { ...stamp(now, commit()), released: now.getTime() };
+}
+
+// ------------------------------------------------------------------ Dungeon, the map maker, beside the app
+
+/**
+ * The Dungeon checkout to pack: --dungeon <folder>, or DUNGEON_DIR (set by hand, or in
+ * local.jsonc's "env"). Null with neither, or with --no-dungeon: the app goes out alone.
+ */
+export function dungeonCheckout(args, env = process.env, fromLocal = () => localEnv(ROOT, env).DUNGEON_DIR) {
+  if (args.includes("--no-dungeon")) return null;
+  const at = args.indexOf("--dungeon");
+  const dir = at >= 0 ? args[at + 1] : env.DUNGEON_DIR || fromLocal();
+  if (!dir) return null;
+  if (!existsSync(join(dir, "wrangler.jsonc")) || !existsSync(join(dir, "worker", "index.ts"))) throw new Error(`${dir} isn't a Dungeon checkout: it has no wrangler.jsonc and worker/index.ts.`);
+  return resolve(dir);
+}
+
+/** Why a built Dungeon can't run beside the app on a GM's own computer, or null when it can. */
+export function dungeonProblem(worker) {
+  // Only a Dungeon that takes Table's port, in place of one address for it, can be beside it.
+  return worker.includes("TABLE_PORT") ? null : "This Dungeon is from before it could run beside a table on a GM's own computer (its Worker knows no TABLE_PORT). Use a newer one.";
+}
+
+/**
+ * Builds the Dungeon checked out at `from` into `to`, laid out as the launcher reads it
+ * (options.mjs, dungeonOptions): its pages in client/, and in dungeon/ its Worker, bundled as
+ * a deploy would bundle it, with its description (without where anyone's Dungeon is served).
+ * Nothing in the checkout is touched: both builds are sent here. Returns the commit it was
+ * built from, and whether the checkout had anything uncommitted in it.
+ */
+export function buildDungeon(from, to, work) {
+  const tool = (pkg, ...file) => {
+    const path = join(from, "node_modules", pkg, ...file);
+    if (!existsSync(path)) throw new Error(`Dungeon's ${pkg} isn't installed in ${from}. Run npm ci there first.`);
+    return path;
+  };
+  const client = join(to, "client");
+  run(process.execPath, [tool("vite", "bin", "vite.js"), "build", "--outDir", client, "--emptyOutDir"], { cwd: from });
+  const bundled = join(work, "dungeon-worker");
+  rmSync(bundled, { recursive: true, force: true });
+  try {
+    run(process.execPath, [tool("wrangler", "bin", "wrangler.js"), "deploy", "--dry-run", "--outdir", bundled, "--assets", client], { cwd: from, env: { ...process.env, WRANGLER_SEND_METRICS: "false" } });
+  } catch (err) {
+    // On Windows the tool sometimes trips as it leaves, with its work done.
+    if (!existsSync(join(bundled, "index.js"))) throw err;
+  }
+  const worker = readFileSync(join(bundled, "index.js"), "utf8");
+  const problem = dungeonProblem(worker);
+  if (problem) throw new Error(problem);
+  mkdirSync(join(to, DUNGEON_WORKER), { recursive: true });
+  writeFileSync(join(to, DUNGEON_WORKER, "index.js"), worker);
+  const described = portableDungeonConfig(parseJsonc(readFileSync(join(from, "wrangler.jsonc"), "utf8")));
+  writeFileSync(join(to, DUNGEON_WORKER, "wrangler.json"), `${JSON.stringify(described, null, 2)}\n`);
+  let clean = true;
+  try {
+    clean = execFileSync("git", ["status", "--porcelain"], { cwd: from, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === "";
+  } catch {
+    // Not a git checkout: nothing to say about it.
+  }
+  return { commit: commit(from).slice(0, 7), clean };
+}
+
+// ------------------------------------------------------------------ where a copy looks for newer versions
+
+/** The feed's name, in its channel's folder. */
+export const FEED_FILE = "latest.json";
+
+/**
+ * What a copy is built with so it can look for newer versions (update.mjs): { feed, key },
+ * from the builder's "updates" (local.jsonc: `base`, the address new versions are published
+ * under, and `publicKey`). Null when the builder has none: such a copy never looks anywhere.
+ */
+export function updateSource(updates, channel = "stable") {
+  if (!updates?.base || !updates.publicKey) return null;
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(channel)) throw new Error(`"${channel}" isn't a channel's name: small letters, digits and dashes.`);
+  const base = updates.base.endsWith("/") ? updates.base : `${updates.base}/`;
+  return { feed: new URL(`${channel}/${FEED_FILE}`, base).toString(), key: updates.publicKey };
 }
 
 // ------------------------------------------------------------------ Windows pieces
@@ -251,6 +352,7 @@ export function linuxValues(build) {
     // As settings.mjs's dataFolder() has it on Linux.
     DATA: DATA_FOLDER.toLowerCase(),
     VERSION: build.version,
+    BUILD: build.build,
     LABEL: build.label,
   };
 }
@@ -303,11 +405,11 @@ function compile(kind, to, { work, values, ico, payload }) {
 // ------------------------------------------------------------------ the folder that runs by itself
 
 /**
- * Stages the folder for a system: the built app, the local server, the runtime's packages and
- * Node itself, laid out as in this checkout (dist/ beside local-server/), so the launcher's
- * defaults hold. Returns what went in.
+ * Stages the folder for a system: the built app, Dungeon when there's one to pack, the local
+ * server, the runtime's packages and Node itself, laid out as in this checkout (dist/ beside
+ * local-server/), so the launcher's defaults hold. Returns what went in.
  */
-async function stage(system, dist, to, build, work) {
+async function stage(system, dist, to, build, work, { dungeonFrom = null, source = null } = {}) {
   if (system === "windows" && process.platform !== "win32") throw new Error("The Windows installer is built on Windows: it takes this computer's Node and the runtime's Windows build.");
   mkdirSync(join(to, "licenses"), { recursive: true });
 
@@ -316,16 +418,54 @@ async function stage(system, dist, to, build, work) {
   cpSync(dist, join(to, "dist"), { recursive: true, filter: (src) => !basename(src).startsWith(".dev.vars") });
   const described = join(to, "dist", "tabletop", "wrangler.json");
   writeFileSync(described, `${JSON.stringify(portableConfig(JSON.parse(readFileSync(described, "utf8"))), null, 2)}\n`);
+  // Dungeon, the map maker, beside it.
+  let dungeon = null;
+  if (dungeonFrom) {
+    console.log("Building Dungeon to go beside it…");
+    dungeon = buildDungeon(dungeonFrom, join(to, DUNGEON_FOLDER), work);
+    if (!dungeon.clean) console.warn("  Dungeon's checkout has changes that aren't committed: they're in this build.");
+  }
   // The local server.
   mkdirSync(join(to, "local-server"), { recursive: true });
   for (const f of SERVER_FILES) cpSync(join(HERE, f), join(to, "local-server", f));
+  // Where this copy looks for newer versions, and the key it checks them with (update.mjs).
+  if (source) writeFileSync(join(to, "update.json"), `${JSON.stringify(source, null, 2)}\n`);
   if (existsSync(join(ROOT, "LICENSE"))) cpSync(join(ROOT, "LICENSE"), join(to, system === "windows" ? "LICENSE.txt" : "LICENSE"));
   else console.warn(`  There's no LICENSE in this checkout yet: ${PRODUCT.name} itself goes out with no licence of its own.`);
 
-  const packages = system === "windows" ? await stageWindows(to, build, work) : await stageLinux(to, build);
-  // What it is, for anyone looking, and for the uninstaller: it removes a folder only if this is in it.
-  writeFileSync(join(to, "installed.json"), `${JSON.stringify({ name: PRODUCT.name, version: build.version, build: build.build }, null, 2)}\n`);
-  return { packages, bytes: sizeOf(to) };
+  const has = { dungeon: !!dungeon, updates: !!source };
+  const packages = system === "windows" ? await stageWindows(to, build, work, has) : await stageLinux(to, build, has);
+  // What it is, for anyone looking, for the uninstaller (it removes a folder only if this is in it), and for
+  // updates: `released` is when it was built, which is how a newer one is known to be newer.
+  const what = { name: PRODUCT.name, version: build.version, build: build.build, released: build.released, ...(dungeon ? { dungeon: dungeon.commit } : {}) };
+  writeFileSync(join(to, "installed.json"), `${JSON.stringify(what, null, 2)}\n`);
+  return { packages, bytes: sizeOf(to), dungeon };
+}
+
+/** The README's lines about Dungeon and about updates, as far as this copy has either (plain ASCII: Windows reads them too). */
+function extras(has, command) {
+  return [
+    ...(has.dungeon
+      ? [
+          "Dungeon, the map maker, is installed with it. Sign in as the GM, then use the Dungeon button on",
+          "the start page. Its maps are kept in the same data folder, and a room takes one in with",
+          "New scene, From Dungeon.",
+          "",
+        ]
+      : []),
+    ...(has.updates
+      ? [
+          "When it starts, it asks whether there is a newer version, and says so in its window if there",
+          "is: type u there and press Enter to put it in. Your rooms and settings stay. Nothing about you",
+          'or your table is sent. To stop it asking, add "updates": "off" to settings.json in the data folder.',
+          `To look and update at once: ${command} --update`,
+          "",
+        ]
+      : ["To update it, run a newer installer over it: your rooms and settings stay.", ""]),
+    "The guide in the app has a chapter on all of this, with what to do when something goes wrong:",
+    "open the address the window shows, then Guide, then Tabletop on your own computer.",
+    "",
+  ];
 }
 
 /** The runtime, and only what it needs, each package where Node will look for it. */
@@ -338,7 +478,7 @@ function carried(packages) {
   return [...packages.map((p) => `  ${p.rel.padEnd(36)} ${p.version.padEnd(22)} ${p.license}`), "Each package's own licence is in its folder under node_modules.", ""];
 }
 
-async function stageWindows(to, build, work) {
+async function stageWindows(to, build, work, has) {
   const packages = closure(join(ROOT, "node_modules"), "miniflare", NOT_NEEDED);
   copyRuntime(to, packages);
 
@@ -371,6 +511,7 @@ async function stageWindows(to, build, work) {
     "To answer both again, or if the password is forgotten, run this in this folder:",
     `  ${PRODUCT.name}.cmd --setup`,
     "",
+    ...extras(has, `${PRODUCT.name}.cmd`),
     "To remove it: Settings, Apps, Installed apps; or run Uninstall.exe in this folder.",
     "",
     "What's in this folder that isn't ours, and on what terms:",
@@ -381,7 +522,7 @@ async function stageWindows(to, build, work) {
   return packages;
 }
 
-async function stageLinux(to, build) {
+async function stageLinux(to, build, has) {
   // The same packages as here, with this system's build of the runtime left out and Linux's put in.
   const here = closure(join(ROOT, "node_modules"), "miniflare", NOT_NEEDED).filter((p) => !p.name.startsWith("@cloudflare/workerd-"));
   copyRuntime(to, here);
@@ -421,6 +562,7 @@ async function stageLinux(to, build) {
     "To answer both again, or if the password is forgotten:",
     `  ${PRODUCT.command} --setup`,
     "",
+    ...extras(has, PRODUCT.command),
     "To remove it, run uninstall.sh in this folder.",
     "",
     "What's in this folder that isn't ours, and on what terms:",
@@ -517,8 +659,10 @@ function killTree(child) {
 export async function proveItRuns(folder, launcher = join(folder, process.platform === "win32" ? "node.exe" : "node")) {
   const data = mkdtempSync(join(tmpdir(), "tabletop-check-"));
   const port = await freePort();
-  // A password for this check alone, gone with the folder.
-  writeFileSync(join(data, "settings.json"), JSON.stringify({ port, gmPassword: `check-${Math.random().toString(36).slice(2)}-${Date.now()}` }));
+  const withDungeon = existsSync(join(folder, DUNGEON_FOLDER, DUNGEON_WORKER, "wrangler.json"));
+  const dungeonPort = withDungeon ? await freePort() : null;
+  // A password for this check alone, gone with the folder. And it asks nobody about updates: this isn't anyone's copy yet.
+  writeFileSync(join(data, "settings.json"), JSON.stringify({ port, ...(dungeonPort ? { dungeonPort } : {}), updates: "off", gmPassword: `check-${Math.random().toString(36).slice(2)}-${Date.now()}` }));
   let said = "";
   const child = spawn(launcher, [join(folder, "local-server", "run.mjs"), "--data", data], { cwd: folder, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, NODE_PATH: "" } });
   child.stdout.on("data", (d) => (said += d));
@@ -533,7 +677,15 @@ export async function proveItRuns(folder, launcher = join(folder, process.platfo
       try {
         const me = await (await fetch(`http://127.0.0.1:${port}/api/me`)).json();
         const page = await fetch(`http://127.0.0.1:${port}/`);
-        if (me.configured !== true || !page.ok || !(await page.text()).includes('<div id="app">')) throw new Error(`The copy answered oddly: ${JSON.stringify(me)}, page ${page.status}`);
+        if (me.configured !== true || me.local !== true || !page.ok || !(await page.text()).includes('<div id="app">')) throw new Error(`The copy answered oddly: ${JSON.stringify(me)}, page ${page.status}`);
+        if (withDungeon) {
+          // Dungeon is there, the app knows where, and a stranger at its door is sent to the app to sign in.
+          const door = await fetch(`http://127.0.0.1:${dungeonPort}/guide`, { redirect: "manual" });
+          const sent = door.headers.get("location");
+          if (me.dungeon !== `http://127.0.0.1:${dungeonPort}/` || door.status !== 303 || sent !== `http://127.0.0.1:${port}/api/dungeon/hop?to=%2Fguide`) {
+            throw new Error(`Dungeon answered oddly: the app says it's at ${me.dungeon}, and its door answered ${door.status} to ${sent}`);
+          }
+        }
         return;
       } catch (err) {
         if (!/fetch failed|ECONNREFUSED/i.test(String(err?.cause?.message ?? err?.message ?? err))) throw err;
@@ -580,38 +732,37 @@ function linuxInstaller(folder, out, build) {
 
 const mb = (n) => `${(n / 1048576).toFixed(1)} MB`;
 
-async function main() {
-  const [what, ...rest] = process.argv.slice(2);
-  if (what === "list") {
-    const packages = closure(join(ROOT, "node_modules"), "miniflare", NOT_NEEDED);
-    let total = 0;
-    for (const p of packages) {
-      const size = sizeOf(p.dir);
-      total += size;
-      console.log(`${mb(size).padStart(9)}  ${p.rel}@${p.version}  ${p.license}`);
-    }
-    console.log(`${mb(total).padStart(9)}  in ${packages.length} packages, and Node itself (${mb(statSync(process.execPath).size)}). Left out: ${NOT_NEEDED.join(", ")}.`);
-    return;
-  }
-  if (what !== "windows" && what !== "linux") {
-    console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split(/\r?\n/).slice(0, 7).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
-    process.exit(what ? 1 : 0);
-  }
-  const keep = rest.includes("--keep");
-  const outAt = rest.indexOf("--out");
-  const out = resolve(outAt >= 0 ? rest[outAt + 1] : join(ROOT, "installers"));
-  const build = stamp(new Date(), commit());
+/** A file's size and SHA-256, as a feed gives them. */
+export function fingerprint(path) {
+  const bytes = readFileSync(path);
+  return { size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+}
 
-  const dist = buildPlain();
+/** Under another name, to try an installer beside a real copy: the folder, shortcuts and installed-apps entry are that name's. */
+export function nameIt(name) {
+  if (!/^[A-Za-z][A-Za-z0-9]{1,30}$/.test(name)) throw new Error(`"${name}" won't do for a name: letters and digits, starting with a letter.`);
+  PRODUCT.name = name;
+  PRODUCT.command = name.toLowerCase();
+  PRODUCT.setup = `${name}-Setup`;
+}
+
+/**
+ * Makes one system's installer, start to finish, and returns { installer, size, sha256,
+ * dungeon }. `dist` is a plain build of the app already made (one is made here otherwise);
+ * `dungeonFrom` a Dungeon checkout to pack; `source` where the copy looks for updates.
+ */
+export async function makeInstaller(what, { out = join(ROOT, "installers"), keep = false, build = buildNow(), dist = null, dungeonFrom = null, source = null } = {}) {
+  const built = dist ?? buildPlain();
   // Staged outside this checkout, so nothing it runs can be found here by accident.
   const work = mkdtempSync(join(tmpdir(), "tabletop-stage-"));
   const folder = join(work, PRODUCT.name);
   const scratch = join(work, "build");
   mkdirSync(scratch, { recursive: true });
   try {
-    console.log("Putting the folder together…");
-    const { packages, bytes } = await stage(what, dist, folder, build, scratch);
-    console.log(`  ${packages.length} packages, ${mb(bytes)} in all.`);
+    console.log(`Putting the ${what === "windows" ? "Windows" : "Linux"} folder together…`);
+    const { packages, bytes, dungeon } = await stage(what, built, folder, build, scratch, { dungeonFrom, source });
+    console.log(`  ${packages.length} packages, ${mb(bytes)} in all.${dungeon ? ` Dungeon ${dungeon.commit || "(no commit)"} is beside the app.` : " No Dungeon: the app alone."}`);
+    console.log(source ? `  It looks for newer versions at ${new URL(source.feed).host}.` : "  It doesn't look for updates: this builder has nowhere set to look (local.jsonc's \"updates\").");
     const checked = checkNothingPrivate(folder);
     console.log(`  Nothing of this computer's in its ${checked.files} own files${checked.words ? `, and none of the ${checked.words} private words` : ""}.`);
     const runsHere = process.platform === (what === "windows" ? "win32" : "linux");
@@ -627,9 +778,61 @@ async function main() {
     console.log(`\n${installer}\n  ${mb(statSync(installer).size)}, ${PRODUCT.name} ${build.label}. ${what === "windows" ? "Not signed: Windows will warn before running it." : `To install it: sh ${basename(installer)}`}`);
     if (!runsHere) console.log("  NOT run here: only a Linux computer can. Install it on one, and start it, before handing it on.");
     if (keep) console.log(`The staged folder is kept at ${folder}`);
+    return { installer, ...fingerprint(installer), dungeon };
   } finally {
     if (!keep) rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 400 });
   }
+}
+
+/** What comes after an option on the command line, or undefined. */
+export function optionValue(args, name) {
+  const at = args.indexOf(name);
+  if (at < 0) return undefined;
+  if (args[at + 1] === undefined) throw new Error(`${name} needs something after it.`);
+  return args[at + 1];
+}
+
+async function main() {
+  const [what, ...rest] = process.argv.slice(2);
+  if (what === "list") {
+    const packages = closure(join(ROOT, "node_modules"), "miniflare", NOT_NEEDED);
+    let total = 0;
+    for (const p of packages) {
+      const size = sizeOf(p.dir);
+      total += size;
+      console.log(`${mb(size).padStart(9)}  ${p.rel}@${p.version}  ${p.license}`);
+    }
+    console.log(`${mb(total).padStart(9)}  in ${packages.length} packages, and Node itself (${mb(statSync(process.execPath).size)}). Left out: ${NOT_NEEDED.join(", ")}.`);
+    return;
+  }
+  if (what === "dungeon") {
+    // Beside this checkout's own app, where `npm run local` looks for it.
+    const from = dungeonCheckout(rest);
+    if (!from) throw new Error("Which Dungeon? Give --dungeon <its checkout>, or set DUNGEON_DIR.");
+    const work = mkdtempSync(join(tmpdir(), "tabletop-dungeon-"));
+    try {
+      const made = buildDungeon(from, join(ROOT, DUNGEON_FOLDER), work);
+      console.log(`Dungeon ${made.commit || "(no commit)"} is built in ${join(ROOT, DUNGEON_FOLDER)}${made.clean ? "" : ", with changes that aren't committed"}. \`npm run local\` runs it beside the app.`);
+    } finally {
+      rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 400 });
+    }
+    return;
+  }
+  if (what !== "windows" && what !== "linux") {
+    console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split(/\r?\n/).slice(0, 15).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+    process.exit(what ? 1 : 0);
+  }
+  const as = optionValue(rest, "--as");
+  if (as) nameIt(as);
+  const out = optionValue(rest, "--out");
+  const dungeonFrom = dungeonCheckout(rest);
+  if (!dungeonFrom) console.log("No Dungeon to pack (no --dungeon, no DUNGEON_DIR): this installer carries the app alone.");
+  await makeInstaller(what, {
+    ...(out ? { out: resolve(out) } : {}),
+    keep: rest.includes("--keep"),
+    dungeonFrom,
+    source: updateSource(readLocal(ROOT)?.updates, optionValue(rest, "--channel") ?? "stable"),
+  });
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {

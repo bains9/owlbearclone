@@ -25,6 +25,12 @@ interface Packager {
   windowsText(text: string, what: string): string;
   windowsValues(build: Build): Record<string, string>;
   builderTraces(bytes: Uint8Array, home?: string, user?: string): string[];
+  updateSource(updates: Record<string, string> | null | undefined, channel?: string): { feed: string; key: string } | null;
+  dungeonCheckout(args: string[], env?: Record<string, string | undefined>, fromLocal?: () => string | undefined): string | null;
+  dungeonProblem(worker: string): string | null;
+  optionValue(args: string[], name: string): string | undefined;
+  DUNGEON_FOLDER: string;
+  FEED_FILE: string;
 }
 interface Product {
   PRODUCT: { name: string; setup: string; about: string };
@@ -111,7 +117,7 @@ describe("what the runtime needs", () => {
 
   it("is miniflare here, without the picture library the app never uses, on terms that allow handing it on", () => {
     expect(packager.NOT_NEEDED).toEqual(["sharp"]);
-    expect(packager.SERVER_FILES).toEqual(["run.mjs", "options.mjs", "private.mjs", "settings.mjs"]);
+    expect(packager.SERVER_FILES).toEqual(["run.mjs", "options.mjs", "private.mjs", "settings.mjs", "update.mjs"]);
     const nodeModules = new URL("../node_modules", import.meta.url);
     if (!fs.existsSync(new URL("../node_modules/miniflare/package.json", import.meta.url))) return;
     const dir = decodeURIComponent(nodeModules.pathname).replace(/^\/([A-Za-z]:)/, "$1");
@@ -263,5 +269,63 @@ describe("the Windows files the installer is made from", () => {
     expect(launch).toContain('"%~dp0node.exe" "%~dp0local-server\\run.mjs" --open %*');
     expect(launch).toContain("if errorlevel 1 (");
     expect(launch).toContain("title Tabletop");
+  });
+
+  it("put in an update the launcher fetched, from one block read whole, and start again in the same window", () => {
+    const launch = packager.windowsText(packager.fill(read("windows/launch.cmd"), values), "launch.cmd");
+    const from = launch.indexOf('if %errorlevel%==75 if exist "%~dp0update-ready.txt" (');
+    const to = launch.indexOf("if errorlevel 1 (");
+    expect(from).toBeGreaterThan(launch.indexOf("run.mjs"));
+    expect(to).toBeGreaterThan(from);
+    const block = launch.slice(from, to);
+    // The installer replaces this very file, so the block is read before any of it runs: its brackets must be its own.
+    const lines = block.split("\r\n").filter((l) => !/^\s*rem /.test(l));
+    // Three open (the if's, the list's, the loop's) and three close, each matched: none in what's said or set.
+    expect(lines.join("\n").match(/\(/g)).toHaveLength(3);
+    expect(lines.join("\n").match(/\)/g)).toHaveLength(3);
+    for (const said of lines.filter((l) => /^\s*(echo|set|start|cd) /.test(l))) expect(said, said).not.toMatch(/[()]/);
+    expect(block).toContain('for /f "usebackq delims=" %%U in ("%~dp0update-ready.txt") do (');
+    // Out of the folder first (a folder someone is standing in can't be replaced), and the installer waited for.
+    expect(block.indexOf('cd /d "%TEMP%"')).toBeLessThan(block.indexOf('start "" /wait "%%U" /update'));
+    // The version it was, without brackets, for the new one to say what happened; then the same script again.
+    expect(block).toContain('set "TABLETOP_UPDATED=2026.11.15 ce618e4"');
+    expect(block.trimEnd().endsWith('"%~f0" %*\r\n  )\r\n)')).toBe(true);
+  });
+
+  it("take /update: quiet, and patient with the copy that's stopping to make way", () => {
+    const setup = read("windows/Setup.cs");
+    expect(setup).toContain('if (a == "/update" || a == "-update") { quiet = true; update = true; }');
+    expect(setup).toContain("for (int i = 0; update && i < 60 && Running(InstallDir); i++) Thread.Sleep(500);");
+    // The older copy is set aside until the new one is in, and put back if it never is.
+    expect(setup).toContain('string aside = InstallDir + ".old";');
+    expect(setup.indexOf("if (had) MoveFolder(InstallDir, aside);")).toBeLessThan(setup.indexOf("MoveFolder(fresh, InstallDir);"));
+    expect(setup).toContain("if (had && !Directory.Exists(InstallDir)) try { Directory.Move(aside, InstallDir); } catch { }");
+  });
+});
+
+describe("what a copy is built with", () => {
+  it("looks for newer versions only where its builder publishes them", () => {
+    const updates = { base: "https://files.example.test/tabletop", publicKey: "KEY" };
+    expect(packager.updateSource(updates)).toEqual({ feed: "https://files.example.test/tabletop/stable/latest.json", key: "KEY" });
+    expect(packager.updateSource({ ...updates, base: "https://files.example.test/" }, "trial-2")).toEqual({ feed: "https://files.example.test/trial-2/latest.json", key: "KEY" });
+    expect(packager.FEED_FILE).toBe("latest.json");
+    // A builder with nowhere to publish makes a copy that never looks anywhere.
+    for (const none of [null, undefined, {}, { base: "https://files.example.test/" }, { publicKey: "KEY" }]) expect(packager.updateSource(none as never), JSON.stringify(none)).toBeNull();
+    for (const bad of ["", "Stable", "a/b", "../x", "a b"]) expect(() => packager.updateSource(updates, bad), bad).toThrow(/isn't a channel's name/);
+  });
+
+  it("has Dungeon beside the app when the builder has its code, and not otherwise", () => {
+    expect(packager.DUNGEON_FOLDER).toBe("dist-dungeon");
+    expect(packager.dungeonCheckout(["--no-dungeon", "--dungeon", "/somewhere"], {}, () => "/elsewhere")).toBeNull();
+    expect(packager.dungeonCheckout([], {}, () => undefined)).toBeNull();
+    expect(() => packager.dungeonCheckout(["--dungeon", "/no/such/folder"], {}, () => undefined)).toThrow(/isn't a Dungeon checkout/);
+    expect(() => packager.dungeonCheckout([], { DUNGEON_DIR: "/no/such/folder" }, () => undefined)).toThrow(/isn't a Dungeon checkout/);
+    expect(() => packager.dungeonCheckout([], {}, () => "/no/such/folder")).toThrow(/isn't a Dungeon checkout/);
+    // Only a Dungeon that can be told Table's port, in place of one address for it.
+    expect(packager.dungeonProblem("const port = Number(env.TABLE_PORT);")).toBeNull();
+    expect(packager.dungeonProblem('new URL("/api/dungeon/hop", env.TABLE_URL)')).toMatch(/from before it could run beside a table/);
+    expect(packager.optionValue(["--as", "Trial", "--keep"], "--as")).toBe("Trial");
+    expect(packager.optionValue(["--keep"], "--as")).toBeUndefined();
+    expect(() => packager.optionValue(["--as"], "--as")).toThrow(/needs something after it/);
   });
 });
