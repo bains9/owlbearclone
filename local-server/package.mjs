@@ -153,7 +153,7 @@ function run(command, args, options = {}) {
 }
 
 /** Builds the app with no table's settings laid over it, and checks that none got in. */
-function buildPlain() {
+export function buildPlain() {
   console.log("Building the app as the code alone describes it…");
   const done = spawnSync("npm run build", { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"], shell: true, env: { ...process.env, LOCAL_SETTINGS: "none" }, encoding: "utf8" });
   if (done.status !== 0) throw new Error(`The build failed:\n${done.stdout}\n${done.stderr}`);

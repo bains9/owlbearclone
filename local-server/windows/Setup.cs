@@ -50,7 +50,9 @@ static class Program
     static readonly string[] Musts = new string[] { "node.exe", "local-server\\run.mjs", "dist\\tabletop\\index.js", Name + ".cmd", "installed.json", "Uninstall.exe" };
 
     static bool quiet;
+#if INSTALL
     static bool update;
+#endif
 
     static string Local { get { return Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData); } }
     static string InstallDir { get { return Path.Combine(Local, "Programs", Name); } }
@@ -136,7 +138,9 @@ static class Program
         {
             string a = arg.ToLowerInvariant();
             if (a == "/quiet" || a == "-quiet" || a == "/q" || a == "/s") quiet = true;
+#if INSTALL
             if (a == "/update" || a == "-update") { quiet = true; update = true; }
+#endif
         }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);

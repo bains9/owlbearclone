@@ -394,6 +394,13 @@ describe("the launcher's own process", () => {
     }
   });
 
+  it("opens the browser only when asked, and never where it's told there isn't one", () => {
+    const run = fs.readFileSync(new URL("../local-server/run.mjs", import.meta.url), "utf8");
+    expect(run).toContain('if (process.env.BROWSER === "none") return;');
+    // After an update the GM's tab is still open: a second one isn't opened.
+    expect(run).toContain("if (opt.open && before === undefined) openInBrowser(address);");
+  });
+
   it("is set up before the runtime is started, and goes into the installers", () => {
     const run = fs.readFileSync(new URL("../local-server/run.mjs", import.meta.url), "utf8");
     expect(run.indexOf("  listenOnlyHere();")).toBeGreaterThan(0);

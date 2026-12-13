@@ -33,7 +33,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { readLocal } from "../scripts/local.mjs";
-import { FEED_FILE, buildNow, dungeonCheckout, makeInstaller, nameIt, optionValue, updateSource } from "./package.mjs";
+import { FEED_FILE, buildNow, buildPlain, dungeonCheckout, makeInstaller, nameIt, optionValue, updateSource } from "./package.mjs";
 import { PRODUCT } from "./product.mjs";
 import { FEED_FORMAT, readRelease, verifyFeed } from "./update.mjs";
 
@@ -113,8 +113,10 @@ async function main() {
   const out = join(ROOT, "installers", channel);
   const folder = `${build.version}-${build.build || build.released}`;
 
-  const windows = await makeInstaller("windows", { out, build, dungeonFrom, source });
-  const linux = await makeInstaller("linux", { out, build, dungeonFrom, source });
+  // One build of the app, for both.
+  const dist = buildPlain();
+  const windows = await makeInstaller("windows", { out, build, dist, dungeonFrom, source });
+  const linux = await makeInstaller("linux", { out, build, dist, dungeonFrom, source });
   const place = (made) => `${folder}/${basename(made.installer)}`;
   const feed = feedFor({
     name: PRODUCT.name,

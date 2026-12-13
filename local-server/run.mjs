@@ -10,6 +10,7 @@
 //   node local-server/run.mjs --data <folder>   where its data goes (settings.mjs says the default)
 //   node local-server/run.mjs --app <folder>    the built app (default: dist, beside this folder)
 //   node local-server/run.mjs --open            open the start page in the browser once it's up
+//                                               (not with BROWSER=none set, as other tools take it)
 //   node local-server/run.mjs --setup           choose the GM's password, and who may join, again
 //   node local-server/run.mjs --update          look for a newer version now, and put it in
 //   node local-server/run.mjs --dungeon <folder>     a built Dungeon (default: dist-dungeon, beside this folder)
@@ -42,7 +43,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 /** The program's folder: in an installed copy, where installed.json and update.json are. */
 const PROGRAM = resolve(HERE, "..");
 /** How many lines at the top of this file are its help. */
-const HELP_LINES = 25;
+const HELP_LINES = 26;
 
 function args(argv) {
   const out = { open: false };
@@ -61,6 +62,8 @@ function args(argv) {
 }
 
 function openInBrowser(url) {
+  // On a computer with no screen, or for someone who'd rather open it themselves.
+  if (process.env.BROWSER === "none") return;
   const [cmd, a] = process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : process.platform === "darwin" ? ["open", [url]] : ["xdg-open", [url]];
   try {
     const child = spawn(cmd, a, { stdio: "ignore", detached: true });
