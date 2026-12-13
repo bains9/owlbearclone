@@ -2,13 +2,36 @@
 // label exactly as the app shows it, `code` marks something to type. Written from the
 // app's code and checked against it, area by area. {here} stands for this table's own
 // address, which the code doesn't know: the page puts in the address it was opened at.
+//
+// A section or a part marked "only": "own-computer" is shown only by a table that runs on its
+// GM's own computer (local-server/): how to start it, share it, keep it and mend it there.
+
+/**
+ * Where a section, or one part of one, is shown. "own-computer": only on a table that runs on
+ * its GM's own computer (the local server), which is the only place it's true.
+ */
+export type GuideOnly = "own-computer";
+
+export interface GuidePart {
+  title: string;
+  steps: string[];
+  notes: string[];
+  only?: GuideOnly;
+}
 
 export interface GuideSection {
   id: string;
   title: string;
   audience: "gm" | "player" | "everyone";
   intro: string;
-  parts: { title: string; steps: string[]; notes: string[] }[];
+  parts: GuidePart[];
+  only?: GuideOnly;
+}
+
+/** The guide as a table shows it: everything, less what's only for a table on its GM's own computer when this isn't one. */
+export function guideFor(ownComputer: boolean, guide: GuideSection[] = GUIDE): GuideSection[] {
+  const shown = (x: { only?: GuideOnly }) => !x.only || ownComputer;
+  return guide.filter(shown).map((s) => (s.parts.every(shown) ? s : { ...s, parts: s.parts.filter(shown) }));
 }
 
 export const GUIDE: GuideSection[] = [
@@ -2853,6 +2876,17 @@ export const GUIDE: GuideSection[] = [
           "If they leave voice chat while you're whispering, nobody hears you until you click **Talk to everyone**: a whisper never goes back to everyone by itself.",
           "Over the map, a whisper shows as \"You, to\" and their name on yours, and as your name \"to you\" on theirs."
         ]
+      },
+      {
+        "title": "On a table that runs on your own computer",
+        "only": "own-computer",
+        "steps": [
+          "On the computer running Tabletop, voice chat works as it does anywhere: click **Join voice**.",
+          "On the other devices in the house it can't work. Use another app for talking."
+        ],
+        "notes": [
+          "A browser gives a page the microphone only over HTTPS, or on the computer itself, and a table shared inside a house is plain HTTP."
+        ]
       }
     ]
   },
@@ -3159,6 +3193,18 @@ export const GUIDE: GuideSection[] = [
           "\"Google sign-in isn't set up on this server.\" or \"GM sign-in hasn't been set up on the server yet.\": sign-in isn't ready yet. Ask whoever runs the table.",
           "\"The GM password hasn't been set on the server yet.\": the password option isn't ready. Use **Sign in with Google**, or ask whoever runs the table.",
           "\"Couldn't reach the server. Check your connection.\": your device couldn't reach Tabletop. Check your internet, then try again. If this message fills the start page, click **Try again**."
+        ]
+      },
+      {
+        "title": "On a table that runs on your own computer",
+        "only": "own-computer",
+        "steps": [
+          "Sign in with the password you chose the first time you started Tabletop.",
+          "To change it, or if you've forgotten it, start Tabletop with `--setup`."
+        ],
+        "notes": [
+          "There's no **Sign in with Google** here unless you set Google sign-in up yourself. The password is all you need.",
+          "See **Tabletop on your own computer** for the rest."
         ]
       }
     ]
@@ -4606,6 +4652,17 @@ export const GUIDE: GuideSection[] = [
           "All this needs is your Drive folder and the script, except your campaign notes: they're encrypted with a key that was in the old Table, so they can't be opened. Bring them in again from Obsidian, and link your tokens to them again.",
           "Set your character sheets and vault scripts up again the same way: delete TABLE_KEY in each and paste its address back in."
         ]
+      },
+      {
+        "title": "On a table that runs on your own computer",
+        "only": "own-computer",
+        "steps": [
+          "The simplest copy needs no Google account: stop Tabletop and copy its data folder. See \"Where your rooms are kept, and keeping a copy\" in **Tabletop on your own computer**.",
+          "Backups in Google Drive work here too, once set up. Click **Back up now** when you want one."
+        ],
+        "notes": [
+          "The nightly backup only runs by itself if Tabletop is running, and online, at that time of night."
+        ]
       }
     ]
   },
@@ -4872,6 +4929,243 @@ export const GUIDE: GuideSection[] = [
     ]
   },
   {
+    "id": "own-computer",
+    "title": "Tabletop on your own computer",
+    "audience": "gm",
+    "only": "own-computer",
+    "intro": "This table runs on a computer of your own, not on the internet. This chapter is about what that changes: starting and stopping it, letting the people in your house join, Dungeon, keeping your rooms safe, and updates. The chapter after it is for when something goes wrong.",
+    "parts": [
+      {
+        "title": "Start it and stop it",
+        "steps": [
+          "On Windows, open Tabletop from the Start menu or the desktop. On Linux, open it from your applications menu, or type `tabletop` in a terminal.",
+          "A window opens and shows the address to use: `http://localhost:5230` unless you chose another port. Your browser opens there by itself.",
+          "In the **GM sign in** box, type the password you chose the first time you started it.",
+          "To stop it, close that window, or click in it and press Ctrl+C."
+        ],
+        "notes": [
+          "That window is the table. While it's open, the table is running. Once it's closed nobody can reach the table, and nothing is lost: everything is saved as it happens.",
+          "The window also shows Dungeon's address, the address for other devices if you've let them in, where your rooms are kept, and whether a newer version is out.",
+          "You're reading this at {here}, which is this computer's own name for the table."
+        ]
+      },
+      {
+        "title": "Let the people in your house join",
+        "steps": [
+          "The first time you start Tabletop it asks \"Let your home network in?\". Type `y` and press Enter.",
+          "To answer again later, start it with `--setup`. On Windows, open its folder and run `Tabletop.cmd --setup`. On Linux, run `tabletop --setup`. It asks you to choose the GM password again, then asks the same question.",
+          "The window now shows a second address, like `http://192.168.1.20:5230`. Players on the same Wi-Fi or network open that address, or a room's invite link.",
+          "If your computer's firewall asks about \"workerd\", allow it. That's the program that runs the table."
+        ],
+        "notes": [
+          "Invite links you copy on this computer with **Copy invite link** use that second address, so they open on the players' devices.",
+          "Inside your house it's plain HTTP: only as private as your network is. Nobody outside your network can reach the table.",
+          "Voice chat works only on the computer running Tabletop. A browser gives a page the microphone only over HTTPS, or on the computer itself.",
+          "Players outside the house can't join this way. For that the table has to be on the internet, with HTTPS."
+        ]
+      },
+      {
+        "title": "Dungeon, the map maker",
+        "steps": [
+          "Sign in as the GM. On **Your rooms**, click **Dungeon**. It opens in a tab of its own.",
+          "Draw a map. It's saved by itself, on this computer.",
+          "In a room, open **Scenes**, click **New scene**, then **From Dungeon**, and pick the map."
+        ],
+        "notes": [
+          "Dungeon has a guide of its own, behind its Guide button. Where that guide says your maps are kept online, here it means on this computer, in the same folder as your rooms.",
+          "Dungeon is at the port after Tabletop's: 5231 beside 5230. The window shows its address.",
+          "Only the GM can open Dungeon. Anyone else is sent to this table to sign in."
+        ]
+      },
+      {
+        "title": "Where your rooms are kept, and keeping a copy",
+        "steps": [
+          "Stop Tabletop.",
+          "Copy the whole data folder somewhere safe. On Windows it's `%LOCALAPPDATA%\\Tabletop`: paste that into File Explorer's address bar. On Linux it's `~/.local/share/tabletop`.",
+          "To put a copy back, stop Tabletop and copy the folder back to the same place."
+        ],
+        "notes": [
+          "Everything is in that folder: your rooms, pictures and maps, Dungeon's maps, your campaign notes, and `settings.json`, which holds the GM password.",
+          "For one room, **Room settings** has **Download backup** and **Restore…**: one file to keep, or to bring into another Tabletop.",
+          "**Backups** on your start page can send a copy to Google Drive as well. Here it runs by itself only if Tabletop is running at that time of night, so click **Back up now** when you want one.",
+          "Removing Tabletop from the computer leaves the data folder alone."
+        ]
+      },
+      {
+        "title": "Get a newer version",
+        "steps": [
+          "Start Tabletop. If a newer version is out, the window says so, with what's new in it.",
+          "Type `u` in that window and press Enter.",
+          "Wait about a minute. It fetches the new version, checks it, installs it, and starts again in the same window.",
+          "Reload any Tabletop pages you have open."
+        ],
+        "notes": [
+          "Your rooms and settings stay as they were.",
+          "It only installs a version signed by whoever made your copy. Anything else is ignored.",
+          "When it starts, it asks the update address one question and sends nothing about you or your table. To stop it asking, add `\"updates\": \"off\"` to `settings.json` in the data folder.",
+          "To look for a newer version and install it in one go, start it with `--update`.",
+          "You can always do it by hand: close Tabletop, then run a newer installer. It replaces the program and keeps your rooms."
+        ]
+      },
+      {
+        "title": "Change the GM password, the port, or who may join",
+        "steps": [
+          "For the password, or who may join: start it with `--setup` and answer the questions.",
+          "For the port: stop Tabletop, open `settings.json` in the data folder, change the number after `\"port\"`, save, and start it again."
+        ],
+        "notes": [
+          "Changing the password signs every browser out.",
+          "Dungeon takes the port after Tabletop's. To give it another, add `\"dungeonPort\": 5241` to `settings.json`.",
+          "`settings.json` is plain text. Keep its commas and quote marks as they are, or Tabletop will say it can't read the file."
+        ]
+      }
+    ]
+  },
+  {
+    "id": "own-computer-problems",
+    "title": "On your own computer: when something goes wrong",
+    "audience": "gm",
+    "only": "own-computer",
+    "intro": "Fixes you can do yourself, on the computer that runs Tabletop. Start with Tabletop's own window: when something fails, it says what and usually how to fix it.",
+    "parts": [
+      {
+        "title": "The window closes, or says a port is taken",
+        "steps": [
+          "Read the last lines in the window. On Windows it stays open after a failure so you can.",
+          "If it says a port is taken, Tabletop is probably running already. Look for its other window and use that one.",
+          "If another program has the port, start Tabletop on a different one: `Tabletop.cmd --port 5240` on Windows, `tabletop --port 5240` on Linux."
+        ],
+        "notes": [
+          "\"Port 5231 is taken, and Dungeon would be there\" is about Dungeon's port. Give it another: add `--dungeon-port 5241`.",
+          "To keep a new port for good, change it in `settings.json`: see \"Change the GM password, the port, or who may join\"."
+        ]
+      },
+      {
+        "title": "The browser can't open the table",
+        "steps": [
+          "Check Tabletop's window is still open. If it isn't, start Tabletop again.",
+          "Use the address the window shows, starting `http://` and not `https://`.",
+          "If the browser changes it to `https://` by itself, turn off its HTTPS-only setting for this address."
+        ],
+        "notes": [
+          "If the page opens but looks old or broken after an update, reload it."
+        ]
+      },
+      {
+        "title": "Other devices in the house can't open it",
+        "steps": [
+          "Look in Tabletop's window for the address for other devices. If there isn't one, the table isn't shared: see \"Let the people in your house join\".",
+          "On the other device, type that address exactly, with `http://` at the start and the port, like `:5230`, at the end.",
+          "Check both devices are on the same network: the same Wi-Fi, not a guest network, and no VPN on either.",
+          "Allow \"workerd\" through this computer's firewall. On Windows: Settings › Privacy & security › Windows Security › Firewall & network protection › Allow an app through firewall."
+        ],
+        "notes": [
+          "If the window lists more than one address, try each in turn. A computer on both Wi-Fi and a cable has one for each.",
+          "The address can change when the computer or the router restarts. The window always shows the current one. Invite links copied before the change stop working: copy them again.",
+          "Some routers keep Wi-Fi devices from seeing each other. Look for \"client isolation\" or \"AP isolation\" in the router's settings and turn it off."
+        ]
+      },
+      {
+        "title": "An invite link starts with localhost",
+        "steps": [
+          "That link opens on this computer only. Share the table with your home network: see \"Let the people in your house join\".",
+          "Copy the link again with **Copy invite link**. It now starts with this computer's address on your network."
+        ],
+        "notes": [
+          "While the table isn't shared, **Room settings** says so under **Invite link**."
+        ]
+      },
+      {
+        "title": "Voice chat doesn't work on a player's device",
+        "steps": [
+          "It can't here: their browser won't give the microphone to a page on plain HTTP.",
+          "Use voice chat on the computer running Tabletop, or another app for talking."
+        ],
+        "notes": [
+          "On the computer running Tabletop it works as usual: click **Join voice**."
+        ]
+      },
+      {
+        "title": "There's no Dungeon button, or Dungeon won't open",
+        "steps": [
+          "Sign in as the GM first. The **Dungeon** button is on **Your rooms**.",
+          "Check Tabletop's window has a line for Dungeon. If it doesn't, your copy came without it: run the newest installer.",
+          "If nothing opens when you click it, your browser blocked the new tab. Allow pop-ups for this address, or open Dungeon's address from the window."
+        ],
+        "notes": [
+          "If Dungeon says it couldn't check your sign-in, go back to Tabletop's start page, sign in, and click **Dungeon** again."
+        ]
+      },
+      {
+        "title": "You've forgotten the GM password",
+        "steps": [
+          "Stop Tabletop.",
+          "Start it with `--setup`: `Tabletop.cmd --setup` in its folder on Windows, `tabletop --setup` on Linux.",
+          "Choose a new password. Your rooms are untouched."
+        ],
+        "notes": [
+          "Anyone who can use this computer can do this, so the table is as safe as the computer is.",
+          "After 10 wrong passwords, sign-in pauses for 15 minutes. Choosing a new password with `--setup` doesn't wait for that."
+        ]
+      },
+      {
+        "title": "An update didn't install",
+        "steps": [
+          "The window says so and carries on with the version you have. Type `u` and press Enter to try again.",
+          "If it fails again, close Tabletop, download the newest installer, and run it yourself."
+        ],
+        "notes": [
+          "\"The update feed isn't signed by the key this copy was built with\" means what it found isn't from whoever made your copy, so it left it alone. Get the installer from them directly.",
+          "On Windows the reason is in `Tabletop-setup.log` in your temporary folder: type `%TEMP%` into File Explorer's address bar.",
+          "A virus scanner can hold the new files for a moment. Wait a minute and try again."
+        ]
+      },
+      {
+        "title": "Windows warns about the installer",
+        "steps": [
+          "The installer isn't signed, so Windows shows \"Windows protected your PC\".",
+          "If you got it from someone you trust, click \"More info\", then \"Run anyway\"."
+        ],
+        "notes": [
+          "It installs in your own folder and never asks for an administrator. If something asks for one, it isn't Tabletop's installer."
+        ]
+      },
+      {
+        "title": "Linux: it won't install, or the command isn't found",
+        "steps": [
+          "Run the installer as yourself, without sudo: `sh` followed by the file's name.",
+          "If it says the runtime doesn't run on this system, the Linux is too old. It needs a 64-bit Intel or AMD computer and a Linux from 2022 or later, such as Ubuntu 22.04.",
+          "If `tabletop` isn't found, run `~/.local/lib/tabletop/tabletop`, or add `~/.local/bin` to your PATH."
+        ],
+        "notes": [
+          "To remove it, run `~/.local/lib/tabletop/uninstall.sh`. Your rooms stay in `~/.local/share/tabletop`."
+        ]
+      },
+      {
+        "title": "Start again with an empty table",
+        "steps": [
+          "Stop Tabletop.",
+          "Rename the data folder, to `Tabletop-old` say. Don't delete it.",
+          "Start Tabletop. It makes a new, empty folder and asks you to choose a password."
+        ],
+        "notes": [
+          "Your old rooms are still in the renamed folder. To go back to them, stop Tabletop and swap the folders' names."
+        ]
+      },
+      {
+        "title": "Asking someone for help",
+        "steps": [
+          "Copy what Tabletop's window says, from the line \"Tabletop … is running on this computer\" down. The first line has your version.",
+          "Say what you did, what you expected, and what happened instead."
+        ],
+        "notes": [
+          "Don't send `settings.json`: the GM password is in it.",
+          "To copy from the window on Windows, drag over the text and press Enter."
+        ]
+      }
+    ]
+  },
+  {
     "id": "troubleshooting",
     "title": "Troubleshooting",
     "audience": "everyone",
@@ -5010,6 +5304,14 @@ export const GUIDE: GuideSection[] = [
           "A table display reloads itself when Tabletop is updated. A display opened before this reload notice existed can't, and can't show messages either, so the GM is told instead: \"A table display is running an older version of Tabletop. Reload the display's page.\" Reload the page on the display's screen.",
           "If a GM tool you've read about isn't in your toolbar (the hammer for **Build the map**, say), reload first. If it's still missing, check you're signed in as the GM: see \"I'm the GM, but the room treats me as a player\"."
         ]
+      },
+      {
+        "title": "This table runs on your own computer",
+        "only": "own-computer",
+        "steps": [
+          "For problems with the program itself (it won't start, other devices can't open it, a forgotten password, an update that didn't install), see **On your own computer: when something goes wrong**."
+        ],
+        "notes": []
       }
     ]
   }

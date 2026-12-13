@@ -1,9 +1,10 @@
 // The user guide at /guide: step-by-step help for the GM and for players. The words
 // live in ../guide.ts, so they can be kept up to date without touching the layout.
 
-import { useEffect } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { GUIDE } from "../guide";
+import { api } from "../api";
+import { guideFor } from "../guide";
 import type { GuideSection } from "../guide";
 import { Logo } from "./Logo";
 
@@ -43,11 +44,23 @@ function Rich(props: { text: string }): ComponentChildren {
 }
 
 export function GuidePage() {
+  // A table that runs on its GM's own computer has chapters of its own (the server says which it is).
+  // Until it has said, and if it can't be asked, the guide is the one every table has.
+  const [ownComputer, setOwnComputer] = useState(false);
+  const GUIDE = guideFor(ownComputer);
   useEffect(() => {
     document.title = "Guide · Tabletop";
     // Arriving on /guide#fog: the section exists only after the first render.
     if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+    api
+      .me()
+      .then((me) => setOwnComputer(me.local === true))
+      .catch(() => undefined);
   }, []);
+  useEffect(() => {
+    // Arriving on one of those chapters (the server's window gives its address): it's only there now.
+    if (ownComputer && location.hash.startsWith("#own-computer")) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  }, [ownComputer]);
 
   return (
     <div class="guide-page">
