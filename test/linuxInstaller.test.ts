@@ -163,6 +163,9 @@ describe("the Linux scripts", () => {
     expect(setup).toContain('aside="$dir.old"');
     expect(setup.indexOf('mv "$dir" "$aside"')).toBeLessThan(setup.indexOf('if ! mv "$fresh" "$dir"; then'));
     expect(setup).toContain('if [ -e "$aside" ] && [ ! -e "$dir" ]; then mv "$aside" "$dir"; fi');
+    // As an update it says it's in and stops there: the first-time words would be wrong, and the copy starts again by itself.
+    expect(setup.indexOf('[ -z "$update" ] || exit 0')).toBeGreaterThan(setup.indexOf('say "$NAME $LABEL is installed."'));
+    expect(setup.indexOf('[ -z "$update" ] || exit 0')).toBeLessThan(setup.indexOf("The first time, it asks you to choose"));
     expect([...setup.matchAll(/rm -rf (\S+)/g)].map((m) => m[1]).sort()).toEqual(['"$aside"', '"$aside"', '"$fresh"', '"$fresh"\'']);
   });
 

@@ -168,6 +168,8 @@ MENU
 if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database "$share/applications" >/dev/null 2>&1 || true; fi
 
 say "$NAME $LABEL is installed."
+# Put in as an update, the copy that asked starts it again by itself: nothing more to tell.
+[ -z "$update" ] || exit 0
 say ''
 say "  Start it:   $start"
 say '              or from your applications menu'
