@@ -5878,8 +5878,9 @@ kbd {
   -webkit-mask-image: none;
   mask-image: none;
 }
+/* As wide as the words under it, in the words' own size, so the two share a left edge. */
 .crawl.still .crawl-title {
-  width: min(24em, 100%);
+  width: min(24 * var(--crawl-size), 100%);
   margin: 0 auto 0.7em;
   font-size: clamp(30px, 6vmin, 64px);
   text-align: left;
