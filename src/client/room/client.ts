@@ -7,6 +7,8 @@ import type { Character, CharactersReply } from "../../shared/characters";
 import type { LibraryEntry } from "../../shared/library";
 import type { DiceSetId } from "../../shared/diceSets";
 import type { StingId } from "../../shared/sounds";
+import { cleanCrawlText, cleanCrawlTitle, crawlMs, type CrawlSpeed } from "../../shared/crawl";
+import { crawlAt, crawlStill, type CrawlShow } from "../crawl";
 import type { Handout, VaultIndex } from "../../shared/vault";
 import { MAX_EXPLORE_BATCH, addExplored, emptyBits, exploreSlot, isSceneSlot, keyCells, textToBits } from "../../shared/explore";
 import type { Explored } from "../../shared/explore";
@@ -322,6 +324,10 @@ export interface RoomState {
   moveRoom: string[] | null;
   /** GM: the scene chosen to move to another room (ui/MoveMap.tsx), while its window is open. */
   moveMap: string | null;
+  /** The opening crawl on screen (crawl.ts): the one the room sent, or the GM's own preview. */
+  crawl: CrawlShow | null;
+  /** GM: the Opening crawl window is open; `text`, the words to start it with (a campaign note's). */
+  crawlEdit: { text?: string; from?: string } | null;
   /** GM: what each kind of creature starts with, in every room, or null before it's read. */
   creatureStats: Record<string, TokenStats> | null;
   /**
@@ -565,6 +571,8 @@ export class RoomClient {
   private redoStack: UndoEntry[] = [];
   private ephListeners = new Set<(from: string, e: Ephemeral) => void>();
   private stingListeners = new Set<(id: StingId) => void>();
+  /** Takes the opening crawl down when it has run. */
+  private crawlTimer: ReturnType<typeof setTimeout> | null = null;
   private toastSeq = 0;
 
   /** A table display: shows the live scene as players see it, and never changes anything. */
@@ -661,6 +669,8 @@ export class RoomClient {
       statsEditing: null,
       moveRoom: null,
       moveMap: null,
+      crawl: null,
+      crawlEdit: null,
       creatureStats: null,
       explored: {},
     });
@@ -816,6 +826,8 @@ export class RoomClient {
     if (this.partyTimer) clearInterval(this.partyTimer);
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     if (this.heartbeat) clearInterval(this.heartbeat);
+    if (this.crawlTimer) clearTimeout(this.crawlTimer);
+    this.crawlTimer = null;
     document.removeEventListener("visibilitychange", this.onVisibility);
     window.removeEventListener("online", this.onVisibility);
     this.ws?.close();
@@ -954,6 +966,97 @@ export class RoomClient {
   onSting(fn: (id: StingId) => void): () => void {
     this.stingListeners.add(fn);
     return () => this.stingListeners.delete(fn);
+  }
+
+  // ---------------------------------------------------------------- the opening crawl
+
+  /** Puts a crawl on this page's screen (or with null, takes it down), and sees that it ends. */
+  private setCrawl(crawl: CrawlShow | null): void {
+    if (this.crawlTimer) clearTimeout(this.crawlTimer);
+    this.crawlTimer = null;
+    this.store.set({ crawl });
+    // Running, it comes down by itself when it has run. A still page (reduced motion) stays until
+    // it's closed, but on a table display, where nobody could close it.
+    if (!crawl || crawl.since === null || (crawl.still && !this.display)) return;
+    const { id } = crawl;
+    this.crawlTimer = setTimeout(() => {
+      this.crawlTimer = null;
+      if (this.state.crawl?.id === id) this.store.set({ crawl: null });
+    }, Math.max(0, crawlMs(crawl.text, crawl.speed) - crawlAt(crawl)));
+  }
+
+  private sendCrawl(msg: Extract<ClientMsg, { t: "crawl" }>): boolean {
+    if (!this.ready || this.ws?.readyState !== WebSocket.OPEN) return false;
+    this.ws.send(JSON.stringify(msg));
+    return true;
+  }
+
+  /**
+   * GM: plays the opening crawl for everyone in the room, now. It shows here when the room sends it
+   * back, as it does to everyone, so what the GM sees is what went out. Only while connected: one
+   * held back and sent after a reconnect would come late. False when there was nothing to send, or
+   * no way to send it.
+   */
+  playCrawl(title: string, text: string, speed: CrawlSpeed): boolean {
+    if (!this.isGm || this.display) return false;
+    const words = cleanCrawlText(text);
+    if (!words) return false;
+    if (this.sendCrawl({ t: "crawl", op: "play", title: cleanCrawlTitle(title), text: words, speed })) return true;
+    this.toast("You're not connected, so the players wouldn't see it. Try again in a moment.", "error");
+    return false;
+  }
+
+  /** GM: plays it on this page alone, to see how it looks and how long it runs. Nothing is sent. */
+  previewCrawl(title: string, text: string, speed: CrawlSpeed): void {
+    if (!this.isGm || this.display) return;
+    const words = cleanCrawlText(text);
+    if (!words) return;
+    this.setCrawl({ id: "preview", title: cleanCrawlTitle(title), text: words, speed, preview: true, still: crawlStill(), at: 0, since: Date.now() });
+  }
+
+  /** GM: holds the crawl on screen where it is, for everyone (a preview: here). */
+  pauseCrawl(): void {
+    const c = this.state.crawl;
+    if (!c || !this.isGm || c.since === null) return;
+    const at = Math.round(crawlAt(c));
+    this.setCrawl({ ...c, at, since: null });
+    if (!c.preview) this.sendCrawl({ t: "crawl", op: "pause", id: c.id, at });
+  }
+
+  /** GM: carries on with a paused crawl, for everyone (a preview: here). */
+  resumeCrawl(): void {
+    const c = this.state.crawl;
+    if (!c || !this.isGm || c.since !== null) return;
+    this.setCrawl({ ...c, since: Date.now() });
+    if (!c.preview) this.sendCrawl({ t: "crawl", op: "resume", id: c.id, at: c.at });
+  }
+
+  /** GM: takes the crawl down for everyone (a preview: here). */
+  stopCrawl(): void {
+    const c = this.state.crawl;
+    if (!c || !this.isGm) return;
+    this.setCrawl(null);
+    if (!c.preview) this.sendCrawl({ t: "crawl", op: "stop", id: c.id });
+  }
+
+  /** Anyone: takes the crawl off this page's own screen. Everyone else's carries on. */
+  closeCrawl(): void {
+    if (this.state.crawl) this.setCrawl(null);
+  }
+
+  /** What the room sends of a crawl: the one to play, or a pause, a carrying on or a stop for the one on screen. */
+  private onCrawl(msg: Extract<ServerMsg, { t: "crawl" }>): void {
+    if (msg.op === "play") {
+      this.setCrawl({ id: msg.id, title: msg.title, text: msg.text, speed: msg.speed, preview: false, still: crawlStill(), at: 0, since: Date.now() });
+      return;
+    }
+    const c = this.state.crawl;
+    if (!c || c.id !== msg.id) return;
+    if (msg.op === "stop") this.setCrawl(null);
+    else if (msg.op === "pause") {
+      // Already held there (the GM's own page): nothing jumps.
+      if (c.since !== null || c.at !== msg.at) this.setCrawl({ ...c, at: msg.at, since: null });
+    } else if (c.since === null) this.setCrawl({ ...c, at: msg.at, since: Date.now() });
   }
 
   // ---------------------------------------------------------------- server messages
@@ -1142,6 +1245,10 @@ export class RoomClient {
 
       case "sting":
         for (const fn of this.stingListeners) fn(msg.id);
+        return;
+
+      case "crawl":
+        this.onCrawl(msg);
         return;
 
       case "goto":

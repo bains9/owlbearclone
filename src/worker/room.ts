@@ -34,6 +34,7 @@ import type { ClientMsg, Ephemeral, ServerMsg } from "../shared/protocol";
 import { CLOSE_DELETED, CLOSE_NOT_FOUND, MEASURE_SHAPES } from "../shared/protocol";
 import { cleanFx, fxVersion } from "../shared/spellfx";
 import { STING_GAP_MS, isSting } from "../shared/sounds";
+import { CRAWL_GAP_MS, cleanCrawlText, cleanCrawlTitle, isCrawlSpeed } from "../shared/crawl";
 import { lookVersion } from "../shared/zones";
 import {
   DEFAULT_SETTINGS,
@@ -274,6 +275,8 @@ export class Room extends DurableObject<Env> {
   private displayView: Extract<Ephemeral, { k: "view" }> | null = null;
   /** When the GM last fired a hit (Date.now()): a second one straight after is a double click. */
   private lastStingAt = 0;
+  /** When the opening crawl was last played here (a double click is one). Only in memory. */
+  private lastCrawlAt = 0;
   /** Browser tab -> the last seq applied from it (a cache of the sessions table). */
   private sessionSeqs = new Map<string, number>();
 
@@ -1633,6 +1636,32 @@ export class Room extends DurableObject<Env> {
           if (target === ws) continue;
           const c = target.deserializeAttachment() as Conn | null;
           if (c && !c.display) this.sendRaw(target, data);
+        }
+        return;
+      }
+
+      case "crawl": {
+        // The opening crawl (shared/crawl.ts): passed on to every page here now, the GM's own and table
+        // displays too, and never kept, so a page that joins later gets nothing of it. Only its words
+        // go, tidied and capped here whatever the page sent.
+        if (!gm) return this.deny(ws);
+        const m = msg as { op?: unknown; id?: unknown; at?: unknown; title?: unknown; text?: unknown; speed?: unknown };
+        if (m.op === "play") {
+          const text = cleanCrawlText(m.text);
+          if (!text) return;
+          const now = Date.now();
+          if (now - (this.lastCrawlAt || 0) < CRAWL_GAP_MS) return;
+          this.lastCrawlAt = now;
+          this.broadcast({ t: "crawl", op: "play", id: randomId(10), title: cleanCrawlTitle(m.title), text, speed: isCrawlSpeed(m.speed) ? m.speed : "medium" });
+          return;
+        }
+        // Which one, as the room named it; a page with another on screen, or none, takes no notice.
+        if (typeof m.id !== "string" || !/^[A-Za-z0-9]{10}$/.test(m.id)) return;
+        if (m.op === "stop") {
+          this.broadcast({ t: "crawl", op: "stop", id: m.id });
+        } else if (m.op === "pause" || m.op === "resume") {
+          const at = typeof m.at === "number" && Number.isFinite(m.at) ? Math.max(0, Math.round(m.at)) : 0;
+          this.broadcast({ t: "crawl", op: m.op, id: m.id, at });
         }
         return;
       }

@@ -4,12 +4,13 @@
 // picked) to the players as a handout, and link it to a token. Players never see this panel or the
 // notes' names; they see only the handouts the GM shows them.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { ArrowLeft, BookOpen, Cloud, Copy, FolderOpen, Link2, Link2Off, RefreshCw, Search, Send } from "lucide-preact";
+import { ArrowLeft, BookOpen, Clapperboard, Cloud, Copy, FolderOpen, Link2, Link2Off, RefreshCw, Search, Send } from "lucide-preact";
 import driveScript from "../../../scripts/vault-drive.gs?raw";
-import { noteRef, noteTitle, parseNoteRef, type VaultIndex, type VaultSearchHit } from "../../shared/vault";
+import { noteRef, noteTitle, parseNoteRef, type VaultSearchHit } from "../../shared/vault";
 import type { TokenItem } from "../../shared/types";
 import { safeHtml } from "../safeHtml";
-import { clearVault, fetchNote, importVault, loadDriveSource, loadVault, noteTree, searchVault, setDriveSource, syncFromDrive, type Folder } from "../vault";
+import { noteWords } from "../crawl";
+import { clearVault, fetchNote, importVault, loadDriveSource, loadVault, noteTree, searchVault, setDriveSource, syncFromDrive, vaultPart, type Folder } from "../vault";
 import { renderNote } from "../vaultRender";
 import { ConfirmDialog, copyText, cx, useRoom, useRoomState } from "./common";
 
@@ -114,11 +115,6 @@ function FolderView(props: { folder: Folder; open: (ref: string) => void; active
   );
 }
 
-/** One vault's notes and pictures: what a note's links are looked for in. */
-function vaultPart(index: VaultIndex, vault: string): Pick<VaultIndex, "notes" | "files"> {
-  return { notes: index.notes.filter((n) => n.vault === vault), files: index.files.filter((f) => f.vault === vault) };
-}
-
 /** One note, as Obsidian's reading view shows it, with Show to players and the token link. */
 function NoteView(props: { noteRef: string; back: (() => void) | null; open: (ref: string, heading?: string) => void; heading: string | null; many: boolean; wide: boolean }) {
   const room = useRoom();
@@ -150,16 +146,19 @@ function NoteView(props: { noteRef: string; back: (() => void) | null; open: (re
   const linkable = token?.kind === "token" ? (token as TokenItem) : null;
   const linked = linkable ? tokenNotes[linkable.id] === props.noteRef : false;
 
+  /** The part of the note that's highlighted, as HTML, or null when nothing is. */
+  const pickedPart = (el: HTMLElement): string | null => {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.anchorNode || !sel.focusNode || !el.contains(sel.anchorNode) || !el.contains(sel.focusNode)) return null;
+    const div = document.createElement("div");
+    for (let i = 0; i < sel.rangeCount; i++) div.appendChild(sel.getRangeAt(i).cloneContents());
+    return div.innerHTML;
+  };
+
   const show = () => {
     const el = content.current;
     if (!el) return;
-    const sel = window.getSelection();
-    let picked: string | null = null;
-    if (sel && !sel.isCollapsed && sel.anchorNode && sel.focusNode && el.contains(sel.anchorNode) && el.contains(sel.focusNode)) {
-      const div = document.createElement("div");
-      for (let i = 0; i < sel.rangeCount; i++) div.appendChild(sel.getRangeAt(i).cloneContents());
-      picked = div.innerHTML;
-    }
+    const picked = pickedPart(el);
     // The whole note leaves out its properties and the GM's own callouts.
     const whole = el.cloneNode(true) as HTMLElement;
     whole.querySelectorAll("[data-secret], .note-props").forEach((n) => n.remove());
@@ -170,6 +169,15 @@ function NoteView(props: { noteRef: string; back: (() => void) | null; open: (re
     }
     room.showHandout(title, out);
     room.toast(picked ? `The part you picked of ${title} is shown to the players.` : `${title} is shown to the players.`);
+  };
+
+  // The opening crawl (ui/Crawl.tsx), started with this note's words, or the part picked: its window
+  // opens with them in the box, to change before anyone sees them.
+  const crawl = () => {
+    const el = content.current;
+    if (!el) return;
+    const picked = pickedPart(el);
+    room.store.set({ crawlEdit: { text: noteWords(picked ?? el.innerHTML), from: title } });
   };
 
   const where = [props.many ? vault : "", ...path.split("/").slice(0, -1)].filter(Boolean).join(" › ") || "Your vault";
@@ -190,6 +198,14 @@ function NoteView(props: { noteRef: string; back: (() => void) | null; open: (re
       <div class="note-actions">
         <button class="btn btn-sm" title="Show the players this note, or only the part you've picked (highlight it first). Your own callouts and properties stay hidden." onClick={show} disabled={!html}>
           <Send size={14} /> Show to players
+        </button>
+        <button
+          class="btn btn-sm"
+          title="Open the opening crawl with this note's words, or only the part you've picked (highlight it first). You can change them before anyone sees them."
+          onClick={crawl}
+          disabled={!html}
+        >
+          <Clapperboard size={14} /> Opening crawl
         </button>
         {linkable && (
           <button

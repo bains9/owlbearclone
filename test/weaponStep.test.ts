@@ -167,7 +167,7 @@ describe("its effect, and the guide", () => {
   });
 
   it("is first in What's new, and on the card's part", () => {
-    expect(GUIDE[0].parts[0].title).toBe("A magic weapon's step, drawn out on the map (13 December 2026)");
+    expect(GUIDE[0].parts[1].title).toBe("A magic weapon's step, drawn out on the map (13 December 2026)");
     const card = GUIDE.find((s) => s.id === "character-sheets")!.parts.find((p) => p.title === "A character's card")!;
     expect(card.notes.join(" ")).toContain("`step 10 m, 1/day`");
   });

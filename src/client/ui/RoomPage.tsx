@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { BookOpen, CalendarDays, Castle, CircleQuestionMark, CornerUpLeft, Ellipsis, EyeOff, House, Images, Layers, Link, Maximize2, MessageSquare, Minimize2, Monitor, Music, RotateCw, ScrollText, Settings, Swords, TriangleAlert, WifiOff, X } from "lucide-preact";
+import { BookOpen, CalendarDays, Castle, CircleQuestionMark, Clapperboard, CornerUpLeft, Ellipsis, EyeOff, House, Images, Layers, Link, Maximize2, MessageSquare, Minimize2, Monitor, Music, RotateCw, ScrollText, Settings, Swords, TriangleAlert, WifiOff, X } from "lucide-preact";
 import { roomUrl } from "../api";
 import { linksStayHere } from "../homeAddress";
 import { layoutCheck } from "../layoutCheck";
@@ -32,6 +32,7 @@ import { WideEdge, useNotesWide } from "./notesWide";
 import { loadDice3d, saveDice3d } from "../dice3d";
 import { loadCritSplash, saveCritSplash } from "../critSplash";
 import { CritSplash } from "./CritSplash";
+import { CrawlDialog, CrawlScreen } from "./Crawl";
 import { voiceLink } from "../room/voiceLink";
 import { navigate, noteArrival, takeArrival } from "../nav";
 import { followPictures } from "../party";
@@ -338,12 +339,13 @@ function RoomShell() {
             <SoundHost />
             <SoundHeldNotice />
           </Guard>
-          <Guard name="a dialog" retry={(s) => `${!!s.textPrompt} ${!!s.mapImport} ${!!s.attachDD} ${!!s.moveRoom} ${!!s.moveMap}`}>
+          <Guard name="a dialog" retry={(s) => `${!!s.textPrompt} ${!!s.mapImport} ${!!s.attachDD} ${!!s.moveRoom} ${!!s.moveMap} ${!!s.crawlEdit}`}>
             <NoteDialog />
             <MapImportDialog />
             <AttachDDDialog />
             <MoveRoomDialog />
             <MoveMapDialog />
+            <CrawlDialog />
           </Guard>
           {status === "reconnecting" && (
             <div class="reconnecting">
@@ -357,6 +359,10 @@ function RoomShell() {
           </Guard>
         )}
       </div>
+      {/* The GM's opening crawl, over the map and every panel (crawl.ts). */}
+      <Guard name="the opening crawl">
+        <CrawlScreen />
+      </Guard>
       {/* A natural 20 or 2, across the whole screen, panels and all (critSplash.ts). */}
       <Guard name="the crit splash">
         <CritSplash />
@@ -491,6 +497,7 @@ function TopBar() {
           else room.toast(`Invite link: ${roomUrl(room.roomId)}`);
         }}
         onDisplay={() => setDisplay(true)}
+        onCrawl={() => room.store.set({ crawlEdit: {} })}
         onHelp={() => setHelp(true)}
         onSound={() => room.setPanel("sound")}
       />
@@ -517,7 +524,7 @@ function TopBar() {
 
 /**
  * The top bar's More (the three dots): what's used now and then, kept out of the bar so it stays
- * short. Copy invite link and Help & shortcuts for everyone; Table display and Dungeon for the GM,
+ * short. Copy invite link and Help & shortcuts for everyone; Table display, Opening crawl and Dungeon for the GM,
  * and Problems on devices when something has failed on someone's (an amber dot on the button).
  * On a phone, where the bar has room for little, it's how to reach them at all, and Sound too, the
  * one panel that's in here rather than in the bar there.
@@ -528,6 +535,7 @@ function MoreMenu(props: {
   problems: number;
   onCopy: () => void;
   onDisplay: () => void;
+  onCrawl: () => void;
   onProblems: () => void;
   onHelp: () => void;
   onSound: () => void;
@@ -593,6 +601,11 @@ function MoreMenu(props: {
             <button class="more-item" role="menuitem" onClick={pick(props.onDisplay)}>
               <Monitor size={16} /> Table display
               {props.displays > 0 && <span class="small muted">{props.displays} connected</span>}
+            </button>
+          )}
+          {props.gm && (
+            <button class="more-item" role="menuitem" onClick={pick(props.onCrawl)}>
+              <Clapperboard size={16} /> Opening crawl
             </button>
           )}
           {props.gm && dungeon && (

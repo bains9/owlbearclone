@@ -206,6 +206,11 @@ export async function syncFromDrive(room: RoomClient, say: (text: string) => voi
   return total;
 }
 
+/** One vault's notes and pictures: what a note's links are looked for in. */
+export function vaultPart(index: VaultIndex, vault: string): Pick<VaultIndex, "notes" | "files"> {
+  return { notes: index.notes.filter((n) => n.vault === vault), files: index.files.filter((f) => f.vault === vault) };
+}
+
 /** The folders of a vault's notes, as Obsidian's file list shows them: folders first, then notes. */
 export interface Folder {
   name: string;

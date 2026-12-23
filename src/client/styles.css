@@ -5667,3 +5667,295 @@ kbd {
     opacity: 0;
   }
 }
+
+/* The opening crawl (crawl.ts, ui/Crawl.tsx): the GM's "last time…" for session night, over the map
+   and every panel, under only a natural 20. The room goes dark; the heading has the screen to itself,
+   then draws back into the dark; the words rise from the bottom edge, flat and full size all the
+   way up so they read from across a room, and fade out before the top. Everything on the stage runs off one clock: --at is how far in the crawl
+   is when the stage is drawn (so a page starts where the crawl is, and a pause holds a real frame),
+   --intro the heading's moment, --scroll the words' time and --total all of it, the same on every
+   screen (shared/crawl.ts). With reduced motion (.still) it's the same words as a page to scroll. */
+.crawl {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  overflow: hidden;
+  color: var(--text);
+  /* Read from a couch, on a TV across the room: the words' size follows the screen. */
+  --crawl-size: clamp(20px, 3.6vmin + 6px, 44px);
+}
+.crawl.on-display {
+  pointer-events: none;
+}
+.crawl ::selection {
+  background: rgba(79, 209, 255, 0.32);
+}
+.crawl button:focus-visible,
+.crawl-stage:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.crawl-stage {
+  position: absolute;
+  inset: 0;
+  animation: crawl-out 1.2s cubic-bezier(0.5, 0, 0.75, 0) calc(var(--total) - 1.2s - var(--at)) forwards;
+}
+.crawl.paused .crawl-stage,
+.crawl.paused .crawl-stage * {
+  animation-play-state: paused;
+}
+/* The room, gone dark: the map is still there underneath, just. The lighter slate low down is
+   where the words come from. */
+.crawl-back {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(120% 70% at 50% 108%, rgba(34, 38, 47, 0.97), rgba(13, 15, 19, 0.96) 70%);
+  animation: crawl-in 0.7s cubic-bezier(0.16, 1, 0.3, 1) calc(0s - var(--at)) both;
+}
+.crawl-title {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: min(15em, 88vw);
+  height: fit-content;
+  font-size: clamp(38px, 9vmin, 96px);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  animation: crawl-title var(--intro) linear calc(0s - var(--at)) both;
+}
+/* The words come out of the dark at the bottom and go back into it well before the top, where
+   the buttons are. */
+.crawl-lens {
+  position: absolute;
+  inset: 0;
+  -webkit-mask-image: linear-gradient(to top, transparent 0, #000 12%, #000 62%, transparent 88%);
+  mask-image: linear-gradient(to top, transparent 0, #000 12%, #000 62%, transparent 88%);
+}
+.crawl-words {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  width: min(24em, 100% - 12vw);
+  font-size: var(--crawl-size);
+  line-height: 1.5;
+  text-align: center;
+  will-change: transform;
+  animation: crawl-rise var(--scroll) linear calc(var(--intro) - var(--at)) both;
+}
+.crawl-words p {
+  margin: 0 0 1.15em;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.crawl-words p:last-child {
+  margin-bottom: 0;
+}
+@keyframes crawl-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes crawl-out {
+  to {
+    opacity: 0;
+  }
+}
+/* In from a blur, held, then drawn back up into the dark where the words will follow. */
+@keyframes crawl-title {
+  0% {
+    opacity: 0;
+    filter: blur(14px);
+    transform: translateY(0.25em) scale(1.04);
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  22% {
+    opacity: 1;
+    filter: blur(0);
+    transform: none;
+  }
+  68% {
+    opacity: 1;
+    filter: blur(0);
+    transform: none;
+    animation-timing-function: cubic-bezier(0.5, 0, 0.75, 0);
+  }
+  100% {
+    opacity: 0;
+    filter: blur(3px);
+    transform: translateY(-34vh) scale(0.5);
+  }
+}
+@keyframes crawl-rise {
+  to {
+    transform: translateY(calc(-100% - 100vh));
+  }
+}
+/* What there is to press sits along the top, where the words have already faded out. */
+.crawl-bar,
+.crawl-note {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  width: fit-content;
+  margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 8px;
+  padding: 6px 8px 6px 14px;
+  background: rgba(26, 29, 36, 0.96);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  font-size: 13px;
+}
+.crawl-note {
+  padding: 7px 14px;
+  color: var(--muted);
+}
+.crawl-bar-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* A preview is the GM's alone: marked as "Only you can see this scene" is. */
+.crawl.preview .crawl-bar {
+  background: rgba(58, 42, 8, 0.96);
+  border-color: var(--warn);
+}
+.crawl-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  background: rgba(34, 38, 47, 0.9);
+}
+/* A phone: Close keeps the corner, and "Paused by the GM" drops under it; the GM's bar says how
+   it stands on one line, with its two buttons side by side under that. */
+@media (max-width: 520px) {
+  .crawl-note {
+    top: 52px;
+  }
+  .crawl-bar {
+    padding: 8px 10px;
+  }
+  .crawl-bar-state {
+    flex-basis: 100%;
+    justify-content: center;
+  }
+}
+/* With reduced motion: nothing moves. The heading, then the words, as a page to scroll. */
+.crawl.still .crawl-stage {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+  padding: 104px 6vw 56px;
+  animation: none;
+}
+.crawl.still .crawl-back {
+  position: fixed;
+  animation: none;
+}
+.crawl.still .crawl-title,
+.crawl.still .crawl-lens,
+.crawl.still .crawl-words {
+  position: relative;
+  inset: auto;
+  height: auto;
+  transform: none;
+  animation: none;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.crawl.still .crawl-title {
+  width: min(24em, 100%);
+  margin: 0 auto 0.7em;
+  font-size: clamp(30px, 6vmin, 64px);
+  text-align: left;
+}
+.crawl.still .crawl-words {
+  width: min(24em, 100%);
+  text-align: left;
+}
+.crawl.still .crawl-words p {
+  text-wrap: pretty;
+}
+/* A table display has nobody to scroll it: there the still page shows what fits. */
+.crawl.still.on-display .crawl-stage {
+  overflow: hidden;
+}
+
+/* The GM's Opening crawl window. */
+.crawl-what {
+  margin: 0 0 6px;
+}
+.crawl-box textarea {
+  resize: vertical;
+  min-height: 120px;
+  line-height: 1.5;
+}
+.crawl-count {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.crawl-count-n {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.crawl-over,
+.crawl-from {
+  margin: 8px 0 0;
+}
+.crawl-pick {
+  margin-top: 10px;
+}
+.crawl-hits {
+  max-height: 180px;
+  overflow-y: auto;
+}
+.crawl-speed {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  margin-top: 6px;
+}
+.crawl-speed .field {
+  margin-bottom: 0;
+}
+.crawl-runs {
+  padding-bottom: 6px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.crawl-runs b {
+  font-weight: 600;
+  color: var(--text);
+}
+.crawl-actions {
+  align-items: center;
+}
+.crawl-actions > span {
+  flex: 1;
+  min-width: 0;
+}
+@media (max-width: 520px) {
+  .crawl-count,
+  .crawl-actions {
+    flex-wrap: wrap;
+  }
+  .crawl-actions > span {
+    flex-basis: 100%;
+  }
+}

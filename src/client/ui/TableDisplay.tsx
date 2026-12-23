@@ -11,6 +11,7 @@ import { toggleFullscreen } from "./common";
 import { Modal, RoomContext, copyText, cx, useRoom, useRoomState } from "./common";
 import { BoardView } from "./RoomPage";
 import { DateOverlay, DayCard, WeatherFx } from "./CalendarPanel";
+import { CrawlScreen } from "./Crawl";
 
 /** GM: open or copy the display link, and choose what the display shows. */
 export function TableDisplayDialog(props: { onClose: () => void }) {
@@ -192,6 +193,7 @@ function DisplayShell() {
       {hasHello && <DateOverlay />}
       {hasHello && <WeatherFx />}
       {hasHello && <DayCard />}
+      {hasHello && <CrawlScreen />}
       {hasHello && !hasScene && <div class="display-empty">Waiting for the GM to show a scene</div>}
       {!hasHello && <div class="display-empty">Connecting…</div>}
       <DisplayTurn />

@@ -39,8 +39,25 @@ export const GUIDE: GuideSection[] = [
     "id": "whats-new",
     "title": "What's new",
     "audience": "everyone",
-    "intro": "What's changed in Tabletop, newest first. The latest updates came out on 13 December 2026. If a Tabletop page shows **Update: Reload** in its top bar, click it to get the newest version.",
+    "intro": "What's changed in Tabletop, newest first. The latest updates came out on 23 December 2026. If a Tabletop page shows **Update: Reload** in its top bar, click it to get the newest version.",
     "parts": [
+      {
+        "title": "GM: an opening crawl for session night (23 December 2026)",
+        "steps": [
+          "Click **More** (the three dots) in the top bar, then **Opening crawl**. Or open a note in **Campaign notes** and click **Opening crawl** there, to start with that note's words.",
+          "Give it a **Heading** (it starts as \"Last time…\") and type, paste or change the **Words**: the story so far.",
+          "Pick a speed. The window says how long it will run.",
+          "Click **Preview** to see it on your own screen only, then **Play for everyone**.",
+          "Everyone in the room gets it at once, over the map: the heading, then your words rising slowly up the screen. Read it aloud if you like: it has no sound."
+        ],
+        "notes": [
+          "While it plays, your screen has **Pause** and **Stop for everyone** along the top. A player has **Close**, which closes it on their own screen only.",
+          "Only the words in the box go to the players, up to 4,000 characters. Nothing else of a note goes, and Tabletop writes none of it for you.",
+          "It isn't kept anywhere. Someone who joins after it starts doesn't see it.",
+          "On a device set to reduced motion, it's the same words as a still page to scroll.",
+          "See **An opening crawl for session night** in **Campaign notes and handouts (GM)**."
+        ]
+      },
       {
         "title": "A magic weapon's step, drawn out on the map (13 December 2026)",
         "steps": [
@@ -1416,6 +1433,19 @@ export const GUIDE: GuideSection[] = [
           "Changes waiting to be sent are only kept while the page stays open, so reloading throws them away. Reload only if waiting doesn't help.",
           "When you first open a room it says \"Joining the room…\" while the room loads. A big room on a slow connection can take a little while."
         ]
+      },
+      {
+        "title": "When the GM plays an opening crawl",
+        "steps": [
+          "Watch, or read along: a heading fills your screen, then the story so far rises slowly up it, over the map.",
+          "To get back to the map before it ends, click **Close** at the top right, or press Esc. It closes on your own screen only."
+        ],
+        "notes": [
+          "It ends by itself, and the map comes back.",
+          "**Paused by the GM** at the top means the GM is holding it there. It carries on when they're ready.",
+          "On a device set to reduced motion, you get the same words as a still page: scroll it, then click **Close**.",
+          "It has no sound."
+        ]
       }
     ]
   },
@@ -2339,6 +2369,31 @@ export const GUIDE: GuideSection[] = [
           "The players get it in **Handouts** in the top bar, which opens for them by itself unless they've a panel open, and a message says so.",
           "A whole note leaves out its properties and your own callouts: those typed secret, gm, dm, spoiler or hidden (`> [!secret]`). Your comments never go. Links to your notes are only words for the players.",
           "Handouts belong to the room. To take one back, click the X on it in **Handouts**."
+        ]
+      },
+      {
+        "title": "An opening crawl for session night",
+        "steps": [
+          "Click **More** (the three dots) in the top bar, then **Opening crawl**.",
+          "Type a **Heading**, or leave it as \"Last time…\".",
+          "Type or paste the **Words**: the story so far. A blank line starts a new paragraph.",
+          "To start from one of your notes instead, type its name under **Take the words from a note** and click it. Or open the note in **Campaign notes** and click **Opening crawl** there; highlight part of the note first to take only that part.",
+          "Pick a speed: **Slow**, **Medium** or **Fast**. Beside it, **Runs** says how long it will take.",
+          "Click **Preview** to play it on your own screen only. **Close preview** brings the window back.",
+          "When everyone's ready, click **Play for everyone**."
+        ],
+        "notes": [
+          "Everyone in the room sees it at once, over the map and their panels: the heading by itself for a moment, then the words rising slowly up the screen and fading out near the top. A table display shows it too.",
+          "It has no sound, so you can read it aloud, or put something on from **Sound** first.",
+          "While it plays, your own screen has a bar along the top, which says how long is left. **Pause** holds it for everyone where it is, and **Resume** carries on. **Stop for everyone** takes it off every screen.",
+          "A player has **Close**, which closes it on their own screen and nobody else's.",
+          "Only the words in the box go to the players, as plain words, and no more than 4,000 characters. The window counts them, and says how many are too many rather than cutting any.",
+          "Words taken from a note leave out its properties, its pictures, your comments and your own callouts (those typed secret, gm, dm, spoiler or hidden), as **Show to players** does. Read them over in the box all the same. **Put back what was there** undoes it.",
+          "Tabletop writes nothing for you: every word is yours.",
+          "The room never keeps it. Someone who joins after it starts doesn't see it: to show them, play it again.",
+          "The window keeps your heading, words and speed on this device, for this room, so you can write it before the game and play it on the night.",
+          "On a device set to reduced motion, the crawl is a still page: the same heading and words, to scroll, until it's closed or you stop it.",
+          "It takes the same time on every screen, whatever its size."
         ]
       },
       {

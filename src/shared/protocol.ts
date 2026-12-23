@@ -7,6 +7,7 @@ import type { Handout } from "./vault";
 import type { Problem } from "./problems";
 import type { FxLook } from "./spellfx";
 import type { StingId } from "./sounds";
+import type { CrawlSpeed } from "./crawl";
 import type {
   Asset,
   ChatMessage,
@@ -157,7 +158,15 @@ export type ClientMsg =
   /** Something this tab couldn't show, for the GM (shared/problems.ts): a table display's too. */
   | { t: "problem"; where: string; message: string; device: string }
   /** GM only: one hit (shared/sounds.ts STINGS) for everyone, now. No seq: one sent again after a reconnect would come late. */
-  | { t: "sting"; id: StingId };
+  | { t: "sting"; id: StingId }
+  /**
+   * GM only: the opening crawl (shared/crawl.ts), for everyone here, now: play it, or pause, carry on
+   * with or stop the one playing (`id`, as the room named it; `at`: how far in, in ms). No seq, as for
+   * a hit: one sent again after a reconnect would come late.
+   */
+  | { t: "crawl"; op: "play"; title: string; text: string; speed: CrawlSpeed }
+  | { t: "crawl"; op: "pause" | "resume"; id: string; at: number }
+  | { t: "crawl"; op: "stop"; id: string };
 
 export type ServerMsg =
   | {
@@ -241,6 +250,13 @@ export type ServerMsg =
   | { t: "party" }
   /** The GM fired a hit: play it now (never to the GM's own tab that sent it, nor to a table display). */
   | { t: "sting"; id: StingId }
+  /**
+   * The GM played the opening crawl (to every page in the room, the GM's own and table displays too;
+   * never kept, so never to a page that joins later), or paused, carried on with or stopped it.
+   */
+  | { t: "crawl"; op: "play"; id: string; title: string; text: string; speed: CrawlSpeed }
+  | { t: "crawl"; op: "pause" | "resume"; id: string; at: number }
+  | { t: "crawl"; op: "stop"; id: string }
   | { t: "closed"; reason: "deleted" | "notfound" };
 
 /** WebSocket close codes the client treats as final (no reconnect). */
