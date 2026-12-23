@@ -284,6 +284,65 @@ export function sightPolygon(index: WallIndex, x: number, y: number, r: number):
   return out;
 }
 
+/**
+ * What each of the tokens a page sees with can see, kept from one making of the dark to the next:
+ * a drag moves one of them, and the rest see what they saw (a tablet spent most of a drag working
+ * them all out again). Kept only for where they stand now, with these walls and this far.
+ */
+export class SightPolygons {
+  private index: WallIndex | null = null;
+  private r = 0;
+  private kept = new Map<string, number[]>();
+
+  /** What's seen from each place in `xy` ([x0, y0, ...]) out to `r`, as sightPolygon makes it. */
+  of(index: WallIndex, xy: readonly number[], r: number): number[][] {
+    if (index !== this.index || r !== this.r) {
+      this.kept = new Map();
+      this.index = index;
+      this.r = r;
+    }
+    const now = new Map<string, number[]>();
+    const out: number[][] = [];
+    for (let i = 0; i < xy.length; i += 2) {
+      const key = `${xy[i]},${xy[i + 1]}`;
+      const poly = now.get(key) ?? this.kept.get(key) ?? sightPolygon(index, xy[i], xy[i + 1], r);
+      now.set(key, poly);
+      out.push(poly);
+    }
+    this.kept = now;
+    return out;
+  }
+}
+
+const boxes = new WeakMap<readonly number[], [number, number, number, number]>();
+
+/** The box round a polygon ([x0, y0, ...]): [left, top, right, bottom]. Worked out once for each list. */
+export function boundsOf(poly: readonly number[]): [number, number, number, number] {
+  let box = boxes.get(poly);
+  if (box) return box;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i < poly.length; i += 2) {
+    const x = poly[i], y = poly[i + 1];
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  box = [x0, y0, x1, y1];
+  boxes.set(poly, box);
+  return box;
+}
+
+/**
+ * Whether a light's reach comes within `margin` of a box (boundsOf what a token sees). When it
+ * doesn't, painting the light inside what that token sees paints nothing, and it can be left out;
+ * the margin covers the pixels along the edges, which take a share of whatever touches them.
+ */
+export function lightReaches(box: readonly [number, number, number, number], light: { x: number; y: number; r: number }, margin: number): boolean {
+  const reach = light.r + margin;
+  return light.x + reach >= box[0] && light.x - reach <= box[2] && light.y + reach >= box[1] && light.y - reach <= box[3];
+}
+
 /** Whether a point is inside a polygon ([x0, y0, ...]), by the crossing rule. */
 export function insidePolygon(poly: readonly number[], x: number, y: number): boolean {
   let inside = false;

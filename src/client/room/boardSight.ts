@@ -10,7 +10,7 @@ import { sceneBounds } from "../../shared/types";
 import { visionSquares } from "../../shared/units";
 import { ZONE_LOOKS } from "../../shared/zones";
 import type { RoomClient } from "./client";
-import { WallIndex, blockers, crackJoins, doorSpots, flickerAt, segmentsOf, sightPolygon } from "./vision";
+import { SightPolygons, WallIndex, blockers, boundsOf, crackJoins, doorSpots, flickerAt, lightReaches, segmentsOf, sightPolygon } from "./vision";
 import type { DoorSpot, Seg } from "./vision";
 import { inZone, rgba, zoneEdges, type Zone } from "./zonefx";
 
@@ -33,6 +33,22 @@ const MOON_SHOWN = 0.55;
 const LIGHT_TINT = 0.3;
 /** The glow of a light that flickers but has no colour of its own: a torch's. */
 const TORCH_LIGHT = "#ffb060";
+
+const paths = new WeakMap<readonly number[], Path2D>();
+
+/** A polygon ([x0, y0, ...]) as a closed path, made once for each list (the lights' never change while the walls don't). */
+function pathOf(poly: readonly number[]): Path2D {
+  let path = paths.get(poly);
+  if (path) return path;
+  path = new Path2D();
+  for (let i = 0; i < poly.length; i += 2) {
+    if (i) path.lineTo(poly[i], poly[i + 1]);
+    else path.moveTo(poly[i], poly[i + 1]);
+  }
+  path.closePath();
+  paths.set(poly, path);
+  return path;
+}
 
 /** The scene's area, which the dark covers. */
 export type SceneArea = ReturnType<typeof sceneBounds>;
@@ -86,13 +102,7 @@ export function drawGlows(c: CanvasRenderingContext2D, geom: SightGeometry, now:
     g.addColorStop(0.6, rgba(color, LIGHT_TINT * 0.55 * f));
     g.addColorStop(1, rgba(color, 0));
     c.save();
-    c.beginPath();
-    for (let i = 0; i < poly.length; i += 2) {
-      if (i) c.lineTo(poly[i], poly[i + 1]);
-      else c.moveTo(poly[i], poly[i + 1]);
-    }
-    c.closePath();
-    c.clip();
+    c.clip(pathOf(poly));
     c.fillStyle = g;
     c.beginPath();
     c.arc(l.x, l.y, r, 0, Math.PI * 2);
@@ -119,6 +129,8 @@ export class BoardSight {
   private exploredVersion = 0;
   /** The explored cells as a picture, a pixel a cell (remade when they change). */
   private exploredCanvas: { of: Explored; canvas: HTMLCanvasElement } | null = null;
+  /** What each of the page's eyes sees, kept while it stands still (a drag moves one of them). */
+  private readonly viewerSight = new SightPolygons();
 
   /**
    * The scene's walls and doors as an index for sight, and where its lights reach: remade when
@@ -223,8 +235,7 @@ export class BoardSight {
     const far = range || Math.hypot(w0, h0);
     const reach = squares.light * scene.grid.size;
     const at = viewers.xy;
-    const polys: number[][] = [];
-    for (let i = 0; i < at.length; i += 2) polys.push(sightPolygon(geom.index, at[i], at[i + 1], far));
+    const polys = this.viewerSight.of(geom.index, at, far);
     // At night, how far each one's nightvision reaches (as far as the party sees, at most).
     const nights = viewers.night.map((n) => (n > 0 ? (range ? Math.min(range, n * scene.grid.size) : n * scene.grid.size) : 0));
     const anyNight = nights.some((n) => n > 0);
@@ -236,14 +247,9 @@ export class BoardSight {
     // edge then lies in the dark, past the edge of what's dimly seen).
     // `moonlit`: how much of what the moons light shows (the dark's share; the explore grid takes it whole).
     const paint = (c: CanvasRenderingContext2D, lit = true, night = 1, nightOut = 1, moonlit = moon * MOON_SHOWN) => {
-      const trace = (poly: readonly number[]) => {
-        c.beginPath();
-        for (let i = 0; i < poly.length; i += 2) {
-          if (i) c.lineTo(poly[i], poly[i + 1]);
-          else c.moveTo(poly[i], poly[i + 1]);
-        }
-        c.closePath();
-      };
+      // Two of this canvas's pixels, in scene units (the explore grid's is a cell wide): a light
+      // further than that from all a token sees paints nothing inside it, and is left out.
+      const edge = c.canvas === this.seenCanvas ? 2 * grid.cell : 2 / k;
       // Seen in full out to `solid` of the way, then fading to nothing at r.
       const glow = (x: number, y: number, r: number, solid = 0.7) => {
         const g = c.createRadialGradient(x, y, 0, x, y, r);
@@ -257,21 +263,20 @@ export class BoardSight {
         if (v.daylight) {
           if (!lit) return;
           c.fillStyle = range ? glow(x, y, range, 0.85) : "#000";
-          trace(seen);
-          c.fill();
+          c.fill(pathOf(seen));
           return;
         }
         // In the dark (or at night): what the lights fall on, and the party's own light, as far as
         // this token can see; at night, what its nightvision makes out too.
         c.save();
-        trace(seen);
-        c.clip();
+        c.clip(pathOf(seen));
         if (lit) {
+          const box = boundsOf(seen);
           geom.lights.forEach((poly, j) => {
             const l = geom.spots[j];
+            if (!lightReaches(box, l, edge)) return;
             c.fillStyle = glow(l.x, l.y, l.r);
-            trace(poly);
-            c.fill();
+            c.fill(pathOf(poly));
           });
           if (reach > 0) {
             c.fillStyle = glow(x, y, reach);
@@ -284,8 +289,7 @@ export class BoardSight {
             c.save();
             c.globalAlpha = c.globalAlpha * moonlit;
             c.fillStyle = range ? glow(x, y, range, 0.85) : "#000";
-            trace(seen);
-            c.fill();
+            c.fill(pathOf(seen));
             c.restore();
           }
         }
