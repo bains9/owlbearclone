@@ -63,6 +63,16 @@ describe("the name a sign-in attempt is counted under", () => {
     expect(loginKey(null, "here")).toBe("here");
   });
 
+  it("is the house's one name for this computer too, on a table shared with the home network", () => {
+    // There a device in the house can ask for "localhost" by name (the runtime goes by the Host it's sent),
+    // so "at the computer" can't be told from "in the house", and isn't given tries of its own.
+    expect(loginKey(null, "here", true)).toBe("home");
+    expect(loginKey("127.0.0.1", "here", true)).toBe("home");
+    expect(loginKey("198.51.100.1", "home", true)).toBe("home");
+    // Not shared with the home network, nothing but this computer can ask for that name.
+    expect(loginKey(null, "here", false)).toBe("here");
+  });
+
   it("is one name for the whole home network: a header a visitor sent buys no extra guesses", () => {
     expect(HOME_KEY).toBe("home");
     expect(loginKey("198.51.100.1", "home")).toBe("home");
@@ -99,7 +109,7 @@ describe("wrong passwords from the internet", () => {
 });
 
 describe("wrong passwords, through the app on a home-network table", () => {
-  it("count the house as one visitor whatever header each sends, and never the GM at the computer", async () => {
+  it("count the house as one visitor whatever header each sends, or whatever name each asks for", async () => {
     const d = await directory();
     const env = {
       LOCAL_SERVER: "yes",
@@ -114,6 +124,25 @@ describe("wrong passwords, through the app on a home-network table", () => {
     const statuses: number[] = [];
     for (let i = 0; i < 11; i++) statuses.push((await guess("http://192.168.1.20:5230", "192.168.1.20:5230", `198.51.100.${i}`)).status);
     expect(statuses).toEqual([...Array(10).fill(401), 429]);
-    expect((await guess("http://localhost:5230", "localhost:5230", "198.51.100.200")).status).toBe(401);
+    // Asking for "localhost" by name, which a device in the house can do, buys no tries of its own.
+    expect((await guess("http://localhost:5230", "localhost:5230", "198.51.100.200")).status).toBe(429);
+  });
+
+  it("give the GM at the computer their own tries when only the tunnel leads in from outside", async () => {
+    const d = await directory();
+    const env = {
+      LOCAL_SERVER: "yes",
+      PUBLIC_ADDRESS: "https://plain-words-here.trycloudflare.com",
+      GM_PASSWORD: "the right password",
+      ASSETS: { fetch: async () => new Response("page") },
+      DIRECTORY: { getByName: () => d },
+    };
+    const worker = ((await import(/* @vite-ignore */ "../src/worker/" + "index")) as { default: { fetch(r: Request, env: unknown): Promise<Response> } }).default;
+    const guess = (origin: string, host: string) =>
+      worker.fetch(new Request(`${origin}/api/login`, { method: "POST", headers: { Host: host, Origin: origin, "Content-Type": "application/json", "CF-Connecting-IP": "203.0.113.9" }, body: JSON.stringify({ password: "a wrong one" }) }), env);
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) statuses.push((await guess("https://plain-words-here.trycloudflare.com", "plain-words-here.trycloudflare.com")).status);
+    expect(statuses).toEqual([...Array(10).fill(401), 429]);
+    expect((await guess("http://localhost:5230", "localhost:5230")).status).toBe(401);
   });
 });

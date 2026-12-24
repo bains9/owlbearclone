@@ -31,6 +31,15 @@ describe("which addresses a table on its GM's own computer answers to", () => {
     }
   });
 
+  it("this computer's own names only over plain HTTP: over HTTPS, something in front has renamed the request", () => {
+    // A browser on the computer asks http://localhost. A request for "localhost" that came in over HTTPS came
+    // through a proxy or a tunnel set to rewrite Host, and its visitor could be anyone.
+    for (const env of [{}, HOME, NET]) {
+      expect(at("https://localhost/", "localhost", env)).toBeNull();
+      expect(at("https://127.0.0.1:5230/api/login", "127.0.0.1:5230", env)).toBeNull();
+    }
+  });
+
   it("home-network addresses only when it's shared with the home network", () => {
     expect(at("http://192.168.1.20:5230/", "192.168.1.20:5230", HOME)).toBe("home");
     expect(at("http://gamebox.local:5230/", "gamebox.local:5230", HOME)).toBe("home");

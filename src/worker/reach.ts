@@ -6,7 +6,7 @@
 // whole table at an address its GM never chose. So such a copy answers only where its sharing
 // says, and is told which that is:
 //
-//   "here"    this computer's own names (localhost and the like), always;
+//   "here"    this computer's own names (localhost and the like), over plain HTTP, always;
 //   "home"    home-network addresses, when the GM shares it with the home network (PLAIN_HTTP);
 //   "public"  the one HTTPS address the launcher's tunnel has, when the GM shares it over the
 //             internet (PUBLIC_ADDRESS).
@@ -15,6 +15,12 @@
 // agree. The runtime the local server uses lets any visitor choose the URL the app is handed
 // (its MF-Original-URL header, meant for its own tools); Host it leaves alone. Without the
 // check a visitor from anywhere could say they were "localhost".
+//
+// "here" means "asked for by this computer's own name", which is only the same as "sent from
+// this computer" while nothing else can reach the port: not shared, or shared over the internet
+// (the runtime then listens to this computer alone). Shared with the home network, a device in
+// the house can ask for "localhost" by name. So nothing is trusted to "here" on such a table
+// that the house isn't trusted with (loginKey.ts).
 //
 // Kept apart from index.ts so tests can check it without the Workers runtime.
 
@@ -63,7 +69,9 @@ export function publicOrigin(env: ReachEnv): string | null {
 export function reachOf(url: URL, host: string | null, env: ReachEnv): Reach | null {
   const name = hostName(host);
   if (name === null || name !== plain(url.hostname)) return null;
-  if (isThisComputer(name)) return "here";
+  // A browser on the computer asks over plain HTTP. "localhost" over HTTPS is a request something in front
+  // (a proxy, a tunnel set to rewrite Host) has renamed, and whoever sent it could be anywhere.
+  if (isThisComputer(name)) return url.protocol === "http:" ? "here" : null;
   if (env.PLAIN_HTTP === HOME_NETWORK && isHomeNetwork(name)) return "home";
   const open = publicOrigin(env);
   if (open && plain(new URL(open).hostname) === name) return "public";

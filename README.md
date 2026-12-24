@@ -284,7 +284,10 @@ characters or more. The installers carry cloudflared; run from a checkout, name 
 `TABLETOP_CLOUDFLARED`.
 
 A copy on someone's own computer answers only to the addresses its sharing allows
-(`src/worker/reach.ts`): a tunnel or a proxy of your own pointed at its port is refused.
+(`src/worker/reach.ts`): a request for any other name is refused, so a tunnel of your own pointed at
+its port gets nothing. It can't tell a proxy on the same computer that renames its requests to
+`localhost` over plain HTTP from the computer itself, so don't put one in front of it. Shared with
+the home network, wrong GM passwords from the whole house, the computer included, count together.
 
 miniflare is made for development rather than heavy use. That's fine for a game group at home, but
 keep backups: copy the data folder with the server stopped, or set up the Google Drive backups.

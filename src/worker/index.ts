@@ -22,8 +22,8 @@ import { moveRoute } from "./moveRoutes";
 import { vaultRoute } from "./vaultRoutes";
 import { dungeonHop } from "./dungeon";
 import { finishGoogleSignIn, googleConfigured, startGoogleSignIn } from "./google";
-import { isThisComputer, plainHttpOk } from "./plainHttp";
-import { loginKey } from "./loginKey";
+import { HOME_NETWORK, isThisComputer, plainHttpOk } from "./plainHttp";
+import { HERE_KEY, loginKey } from "./loginKey";
 import { notSharedHere, reachOf } from "./reach";
 import type { Reach } from "./reach";
 import { fileKey, smallFileKey } from "./room";
@@ -209,8 +209,8 @@ async function route(request: Request, env: Env, url: URL, reach: Reach | null):
   if (pathname === "/api/login" && method === "POST") {
     if (!env.GM_PASSWORD) return fail(503, "The GM password hasn't been set on the server yet.");
     // Counted by how they reached the table (loginKey.ts): the GM at the computer has tries nobody else can use up.
-    const key = loginKey(request.headers.get("CF-Connecting-IP"), reach);
-    const own = reach === "here";
+    const key = loginKey(request.headers.get("CF-Connecting-IP"), reach, env.PLAIN_HTTP === HOME_NETWORK);
+    const own = reach === "here" && key === HERE_KEY;
     const directory = env.DIRECTORY.getByName("main");
     const body = await readJson(request);
     const password = typeof body?.password === "string" ? body.password : "";

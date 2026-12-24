@@ -3,7 +3,9 @@
 // On a deployed table it's the visitor's address as Cloudflare reports it. On a table on its
 // GM's own computer it goes by how the request got there (reach.ts):
 //   at the computer itself   one name of its own, so nobody elsewhere can use up or close the
-//                            GM's tries where the table runs;
+//                            GM's tries where the table runs. Not on a table shared with the
+//                            home network: there a device in the house can ask for "localhost"
+//                            by name, so the computer counts with the house;
 //   over the home network    one name for the whole house. There the runtime hands the app
 //                            whatever address header the visitor sent, so devices can't be
 //                            told apart in a way a visitor couldn't fake;
@@ -19,11 +21,12 @@ export const HOME_KEY = "home";
 
 /**
  * `ip` is the CF-Connecting-IP header, or null. IPv6 addresses count per /64, since anyone
- * with IPv6 has a whole /64 to rotate through.
+ * with IPv6 has a whole /64 to rotate through. `sharedWithHome`: the table lets its home
+ * network in (PLAIN_HTTP).
  */
-export function loginKey(ip: string | null, reach: Reach | null): string {
+export function loginKey(ip: string | null, reach: Reach | null, sharedWithHome = false): string {
+  if (reach === "home" || (reach === "here" && sharedWithHome)) return HOME_KEY;
   if (reach === "here") return HERE_KEY;
-  if (reach === "home") return HOME_KEY;
   if (ip === null) return "local";
   if (!ip.includes(":")) return ip;
   const [head, tail] = ip.split("::");
