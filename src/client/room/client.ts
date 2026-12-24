@@ -1838,7 +1838,8 @@ export class RoomClient {
       // In winter the snow lies as deep as it's fallen these last days, where the scene is.
       const level = look === "winter" ? snowDepth(calendar, calendar.today, scene.region === INDOORS ? undefined : scene.region) : season.level;
       if (season.look === look && season.level === level) continue;
-      this.changeScene(scene.id, { season: { ...season, look, level } }, {});
+      // The calendar's change, not a step of the GM's: it isn't put on the undo list (as day and night aren't).
+      this.updateScene(scene.id, { season: { ...season, look, level } });
     }
   }
 
