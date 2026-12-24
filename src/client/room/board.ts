@@ -113,6 +113,8 @@ import { textureTile } from "./dungeonTextures";
 import { lazyHit } from "./lazyHit";
 import type { LazyHit } from "./lazyHit";
 import { NO_MAP_LOAD, sameMapLoad } from "./mapLoading";
+import { outOfView, reachOf, viewOf } from "./tokenView";
+import type { Box } from "./tokenView";
 import type { MapLoad } from "./mapLoading";
 import { SeasonBaker, outdoorKey } from "./seasons";
 import { dungeonObjects, whenDungeonObjects } from "./dungeonStamps";
@@ -201,6 +203,8 @@ interface TokenNode {
   blink?: { body: Konva.Group; seed: number; base: number };
   /** Its picture as drawn, for a spectral token's after-image. */
   picture?: OnToken["picture"];
+  /** All it draws, as a box round its middle (tokenView.ts): off the screen, it isn't drawn. */
+  reach?: Box;
 }
 
 interface DrawingNode {
@@ -2043,6 +2047,7 @@ export class Board implements BoardApi {
       let n = this.tokens.get(t.id);
       if (!n) {
         n = { group: new Konva.Group(), item: null, selected: false, cell: 0, dirty: true };
+        this.skipOffScreen(n);
         n.group.setAttr("itemId", t.id);
         this.tokenGroup.add(n.group);
         this.tokens.set(t.id, n);
@@ -2301,10 +2306,36 @@ export class Board implements BoardApi {
       label.x(-label.width() / 2);
       g.add(label);
     }
+    // All it draws, measured now it's built: while that's off the screen, it's passed over (skipOffScreen).
+    const measured = g.getClientRect({ relativeTo: this.tokenGroup });
+    n.reach = reachOf(r, t, measured);
     n.item = t;
     n.selected = selected;
     n.cell = cell;
     n.dirty = false;
+  }
+
+  /**
+   * A token whose whole drawing lies off the screen isn't drawn, nor its hit picture: zoomed in on
+   * the party, that's most of a big map's tokens, each one a name tag, a picture and rings worked
+   * through every frame for nothing. Only on the token layer's own canvases: a picture of the layer
+   * made for something else is drawn whole.
+   */
+  private skipOffScreen(n: TokenNode): void {
+    const g = n.group;
+    // (Konva hands drawScene a third thing its types leave out, a buffer canvas: everything is passed on as given.)
+    const drawScene = g.drawScene as (...args: unknown[]) => Konva.Group;
+    const drawHit = g.drawHit as (...args: unknown[]) => Konva.Group;
+    g.drawScene = ((...args: unknown[]) => (this.offScreen(n, args[0], false) ? g : drawScene.apply(g, args))) as typeof g.drawScene;
+    g.drawHit = ((...args: unknown[]) => (this.offScreen(n, args[0], true) ? g : drawHit.apply(g, args))) as typeof g.drawHit;
+  }
+
+  private offScreen(n: TokenNode, can: unknown, hit: boolean): boolean {
+    if (!n.reach || can !== (hit ? this.tokenLayer.getHitCanvas() : this.tokenLayer.getCanvas())) return false;
+    const scale = this.stage.scaleX();
+    // Half a square and a few screen pixels to spare, for a ring's width or a soft edge.
+    const pad = n.cell * 0.5 + 8 / scale;
+    return outOfView(n.group.x(), n.group.y(), n.reach, viewOf({ x: this.stage.x(), y: this.stage.y(), scale }, this.stage.width(), this.stage.height()), pad);
   }
 
   private createDrawing(d: DrawingItem, selected: boolean): Konva.Shape {
