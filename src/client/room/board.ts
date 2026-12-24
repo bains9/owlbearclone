@@ -3021,11 +3021,13 @@ export class Board implements BoardApi {
     const scene = this.renderedScene;
     const seen = this.sight.seen;
     const hide = !!scene?.vision?.on && !!seen && (!this.isGm || this.room.state.fogOpts.preview);
+    // In Player view the GM sees what players do: hidden tokens aren't there (players are never sent them).
+    const gmView = this.isGm && !this.room.state.fogOpts.preview;
     let changed = false;
     for (const n of this.tokens.values()) {
       const t = n.item;
       if (!t) continue;
-      let show = !n.gone;
+      let show = !n.gone && (!t.hidden || gmView);
       // A page's own eyes always show (with per-player sight, other players' tokens don't, out of its sight).
       const eyes = this.sightEyes;
       if (show && hide && !isCompass(t) && !(eyes ? eyes.has(t.id) : isSightToken(t))) {
