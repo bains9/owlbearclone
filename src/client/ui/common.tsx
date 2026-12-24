@@ -371,6 +371,10 @@ export function CommitInput(props: {
       return;
     }
     if (draft !== target.current.value) target.current.onCommit(draft);
+    // Left as it was found: it shows the value as it is now. (Someone else may have changed it
+    // while the cursor sat here, when the box doesn't follow: left showing the old value, it wrote
+    // that over the new one the next time it was clicked into and left.)
+    else setDraft(props.value);
   };
   return (
     <input
