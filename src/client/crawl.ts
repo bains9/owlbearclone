@@ -1,7 +1,7 @@
 // The opening crawl on the page (shared/crawl.ts): the one on screen and how far in it is, what the
 // GM's window keeps between openings, and a campaign note's words for it. The room sends a crawl to
 // every page there (RoomClient); a preview is the GM's page alone and is never sent.
-import { CRAWL_TITLE, crawlMs, isCrawlSpeed, tidyCrawlText, type CrawlSpeed } from "../shared/crawl";
+import { CRAWL_LOOK, CRAWL_TITLE, crawlMs, isCrawlLook, isCrawlSpeed, tidyCrawlText, type CrawlLook, type CrawlSpeed } from "../shared/crawl";
 
 /** The crawl on this page's screen. */
 export interface CrawlShow {
@@ -10,6 +10,8 @@ export interface CrawlShow {
   title: string;
   text: string;
   speed: CrawlSpeed;
+  /** Leaning back into the distance, or flat (shared/crawl.ts CRAWL_LOOKS). */
+  look: CrawlLook;
   /** The GM trying it out: on this page only. */
   preview: boolean;
   /** With reduced motion: the same words as a still page to scroll, which stays until it's closed. */
@@ -40,12 +42,13 @@ export interface CrawlDraft {
   title: string;
   text: string;
   speed: CrawlSpeed;
+  look: CrawlLook;
 }
 
 const draftKey = (roomId: string) => `tabletop-crawl:${roomId}`;
 
 export function loadCrawlDraft(roomId: string): CrawlDraft {
-  const empty: CrawlDraft = { title: CRAWL_TITLE, text: "", speed: "medium" };
+  const empty: CrawlDraft = { title: CRAWL_TITLE, text: "", speed: "medium", look: CRAWL_LOOK };
   try {
     const kept = JSON.parse(localStorage.getItem(draftKey(roomId)) ?? "null") as Partial<CrawlDraft> | null;
     if (!kept || typeof kept !== "object") return empty;
@@ -53,6 +56,7 @@ export function loadCrawlDraft(roomId: string): CrawlDraft {
       title: typeof kept.title === "string" ? kept.title : empty.title,
       text: typeof kept.text === "string" ? kept.text : "",
       speed: isCrawlSpeed(kept.speed) ? kept.speed : "medium",
+      look: isCrawlLook(kept.look) ? kept.look : CRAWL_LOOK,
     };
   } catch {
     return empty;

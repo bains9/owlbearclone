@@ -46,7 +46,7 @@ export const GUIDE: GuideSection[] = [
         "steps": [
           "Click **More** (the three dots) in the top bar, then **Opening crawl**. Or open a note in **Campaign notes** and click **Opening crawl** there, to start with that note's words.",
           "Give it a **Heading** (it starts as \"Last time…\") and type, paste or change the **Words**: the story so far.",
-          "Pick a speed. The window says how long it will run.",
+          "Pick how it looks, **Leaning** (the words on a page that leans back into the distance, as a film's opening does) or **Flat**, and a speed. The window says how long it will run.",
           "Click **Preview** to see it on your own screen only, then **Play for everyone**.",
           "Everyone in the room gets it at once, over the map: the heading, then your words rising slowly up the screen. Read it aloud if you like: it has no sound."
         ],
@@ -2378,6 +2378,7 @@ export const GUIDE: GuideSection[] = [
           "Type a **Heading**, or leave it as \"Last time…\".",
           "Type or paste the **Words**: the story so far. A blank line starts a new paragraph.",
           "To start from one of your notes instead, type its name under **Take the words from a note** and click it. Or open the note in **Campaign notes** and click **Opening crawl** there; highlight part of the note first to take only that part.",
+          "Pick a **Look**. **Leaning** puts the words on a page that leans back from the bottom of the screen, each line smaller as it climbs into the distance, as a film's opening does. **Flat** keeps them full size all the way up, which is the easiest to read from across a room.",
           "Pick a speed: **Slow**, **Medium** or **Fast**. Beside it, **Runs** says how long it will take.",
           "Click **Preview** to play it on your own screen only. **Close preview** brings the window back.",
           "When everyone's ready, click **Play for everyone**."
@@ -2391,9 +2392,10 @@ export const GUIDE: GuideSection[] = [
           "Words taken from a note leave out its properties, its pictures, your comments and your own callouts (those typed secret, gm, dm, spoiler or hidden), as **Show to players** does. Read them over in the box all the same. **Put back what was there** undoes it.",
           "Tabletop writes nothing for you: every word is yours.",
           "The room never keeps it. Someone who joins after it starts doesn't see it: to show them, play it again.",
-          "The window keeps your heading, words and speed on this device, for this room, so you can write it before the game and play it on the night.",
-          "On a device set to reduced motion, the crawl is a still page: the same heading and words, to scroll, until it's closed or you stop it.",
-          "It takes the same time on every screen, whatever its size."
+          "The window keeps your heading, words, look and speed on this device, for this room, so you can write it before the game and play it on the night.",
+          "On a device set to reduced motion, the crawl is a still page, whichever look you picked: the same heading and words, to scroll, until it's closed or you stop it.",
+          "It takes the same time on every screen, whatever its size, and the same time **Leaning** as **Flat**. Everyone gets the look you picked.",
+          "**Leaning** tips the letters at the edges of a line towards the middle, as anything on a leaning page does. **Preview** both and see which you like; the window remembers your pick."
         ]
       },
       {

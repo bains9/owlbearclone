@@ -7,7 +7,7 @@ import type { Handout } from "./vault";
 import type { Problem } from "./problems";
 import type { FxLook } from "./spellfx";
 import type { StingId } from "./sounds";
-import type { CrawlSpeed } from "./crawl";
+import type { CrawlLook, CrawlSpeed } from "./crawl";
 import type {
   Asset,
   ChatMessage,
@@ -164,7 +164,7 @@ export type ClientMsg =
    * with or stop the one playing (`id`, as the room named it; `at`: how far in, in ms). No seq, as for
    * a hit: one sent again after a reconnect would come late.
    */
-  | { t: "crawl"; op: "play"; title: string; text: string; speed: CrawlSpeed }
+  | { t: "crawl"; op: "play"; title: string; text: string; speed: CrawlSpeed; look: CrawlLook }
   | { t: "crawl"; op: "pause" | "resume"; id: string; at: number }
   | { t: "crawl"; op: "stop"; id: string };
 
@@ -254,7 +254,7 @@ export type ServerMsg =
    * The GM played the opening crawl (to every page in the room, the GM's own and table displays too;
    * never kept, so never to a page that joins later), or paused, carried on with or stopped it.
    */
-  | { t: "crawl"; op: "play"; id: string; title: string; text: string; speed: CrawlSpeed }
+  | { t: "crawl"; op: "play"; id: string; title: string; text: string; speed: CrawlSpeed; look: CrawlLook }
   | { t: "crawl"; op: "pause" | "resume"; id: string; at: number }
   | { t: "crawl"; op: "stop"; id: string }
   | { t: "closed"; reason: "deleted" | "notfound" };

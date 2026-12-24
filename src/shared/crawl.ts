@@ -33,6 +33,26 @@ export function isCrawlSpeed(v: unknown): v is CrawlSpeed {
   return CRAWL_SPEEDS.some((s) => s.id === v);
 }
 
+export type CrawlLook = "lean" | "flat";
+
+/**
+ * How the words go up the screen. Leaning: on a page tipped back from the bottom edge, each line
+ * smaller as it climbs towards a horizon, as a film's opening does. Flat: full size all the way up,
+ * the easiest to read from across a room. The GM picks, and everyone gets the one picked. Either
+ * runs the same time.
+ */
+export const CRAWL_LOOKS: readonly { id: CrawlLook; label: string }[] = [
+  { id: "lean", label: "Leaning" },
+  { id: "flat", label: "Flat" },
+];
+
+/** The look when none is picked. */
+export const CRAWL_LOOK: CrawlLook = "lean";
+
+export function isCrawlLook(v: unknown): v is CrawlLook {
+  return CRAWL_LOOKS.some((l) => l.id === v);
+}
+
 /** The heading has the screen to itself for this long, before the words come up. */
 export const CRAWL_INTRO_MS = 5000;
 /** The last of it fades out over this long. */

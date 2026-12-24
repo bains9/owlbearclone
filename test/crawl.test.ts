@@ -10,6 +10,8 @@ import {
   CRAWL_GAP_MS,
   CRAWL_INTRO_MS,
   CRAWL_LIMITS,
+  CRAWL_LOOK,
+  CRAWL_LOOKS,
   CRAWL_OUTRO_MS,
   CRAWL_SCREEN,
   CRAWL_SPEEDS,
@@ -20,6 +22,7 @@ import {
   crawlMs,
   crawlParagraphs,
   crawlTime,
+  isCrawlLook,
   isCrawlSpeed,
 } from "../src/shared/crawl";
 
@@ -84,6 +87,16 @@ describe("how long it runs", () => {
     for (const v of ["", "FAST", "warp", 2, null, undefined]) expect(isCrawlSpeed(v)).toBe(false);
   });
 
+  it("has two looks, leaning back into the distance or flat, leaning unless the other is picked; either runs the same time", () => {
+    expect(CRAWL_LOOKS.map((l) => l.label)).toEqual(["Leaning", "Flat"]);
+    expect(CRAWL_LOOKS.map((l) => l.id)).toEqual(["lean", "flat"]);
+    expect(CRAWL_LOOK).toBe("lean");
+    expect(isCrawlLook("flat")).toBe(true);
+    for (const v of ["", "LEAN", "tilted", 1, null, undefined]) expect(isCrawlLook(v)).toBe(false);
+    // How long it runs is the words and the speed alone: there's no look in it.
+    expect(crawlMs.length).toBe(2);
+  });
+
   it("is the heading's moment, the words at the speed's pace with a screen's worth to cross, and the fade", () => {
     for (const s of CRAWL_SPEEDS) {
       const scroll = Math.round(((CRAWL_SCREEN + RECAP.length) / s.rate) * 1000);
@@ -123,6 +136,7 @@ interface Sent {
   title?: string;
   text?: string;
   speed?: string;
+  look?: string;
   at?: number;
   message?: string;
 }
@@ -177,9 +191,9 @@ describe("the room: the GM plays it for everyone there", () => {
 
   it("reaches every page in the room at once, the GM's own and a table display too, as the same one", async () => {
     const r = await aRoom();
-    await r.say(r.gm, { op: "play", title: "Last time…", text: RECAP, speed: "slow" });
+    await r.say(r.gm, { op: "play", title: "Last time…", text: RECAP, speed: "slow", look: "flat" });
     const first = r.crawls(r.gm)[0];
-    expect(first).toEqual({ t: "crawl", op: "play", id: expect.stringMatching(/^[A-Za-z0-9]{10}$/), title: "Last time…", text: RECAP, speed: "slow" });
+    expect(first).toEqual({ t: "crawl", op: "play", id: expect.stringMatching(/^[A-Za-z0-9]{10}$/), title: "Last time…", text: RECAP, speed: "slow", look: "flat" });
     for (const ws of r.everyone) expect(r.crawls(ws)).toEqual([first]);
     // No seq, so nothing to confirm.
     expect(r.gm.sent.filter((m) => m.t === "ack")).toEqual([]);
@@ -199,13 +213,14 @@ describe("the room: the GM plays it for everyone there", () => {
     for (const ws of r.everyone) expect(r.crawls(ws)).toHaveLength(1);
   });
 
-  it("sends only tidied words: capped at 4,000 characters, a heading of its own when there's none, Medium for a speed it doesn't know", async () => {
+  it("sends only tidied words: capped at 4,000 characters, a heading of its own when there's none, Medium for a speed it doesn't know, Leaning for a look it doesn't know", async () => {
     const r = await aRoom();
-    await r.say(r.gm, { op: "play", title: "   ", text: "  " + "x".repeat(5000) + "\r\n\r\n\r\n\r\ny", speed: "warp" });
+    await r.say(r.gm, { op: "play", title: "   ", text: "  " + "x".repeat(5000) + "\r\n\r\n\r\n\r\ny", speed: "warp", look: "upside-down" });
     const got = r.crawls(r.ann)[0];
     expect(got.title).toBe("Last time…");
     expect(got.text).toBe("x".repeat(4000));
     expect(got.speed).toBe("medium");
+    expect(got.look).toBe("lean");
   });
 
   it("with no words there's nothing to play", async () => {
@@ -295,7 +310,7 @@ async function aPage(role: "gm" | "player", opts: { display?: boolean; connected
   page.onServer(r.room.hello(who));
   const sent: Sent[] = [];
   if (opts.connected !== false) page.ws = { readyState: 1, send: (m: string) => void sent.push(JSON.parse(m)), close: () => undefined };
-  const play = (id: string, speed = "medium", text = RECAP) => page.onServer({ t: "crawl", op: "play", id, title: "Last time…", text, speed });
+  const play = (id: string, speed = "medium", text = RECAP, look = "lean") => page.onServer({ t: "crawl", op: "play", id, title: "Last time…", text, speed, look });
   return { page, sent, play };
 }
 
@@ -314,7 +329,13 @@ describe("the page: what the room sends is what's on screen", () => {
     const { page, play } = await aPage("player");
     expect(page.state.crawl).toBeNull();
     play("crawl00001");
-    expect(page.state.crawl).toEqual({ id: "crawl00001", title: "Last time…", text: RECAP, speed: "medium", preview: false, still: false, at: 0, since: Date.now() });
+    expect(page.state.crawl).toEqual({ id: "crawl00001", title: "Last time…", text: RECAP, speed: "medium", look: "lean", preview: false, still: false, at: 0, since: Date.now() });
+    // The look the GM picked is the look this page shows; one it doesn't know is Leaning.
+    play("crawl00002", "medium", RECAP, "flat");
+    expect(page.state.crawl?.look).toBe("flat");
+    play("crawl00003", "medium", RECAP, "sideways");
+    expect(page.state.crawl?.look).toBe("lean");
+    play("crawl00001");
     const total = crawlMs(RECAP, "medium");
     vi.advanceTimersByTime(total - 1);
     expect(page.state.crawl).not.toBeNull();
@@ -378,8 +399,8 @@ describe("the page: what the room sends is what's on screen", () => {
 
   it("a player's page can't play, pause or stop one", async () => {
     const { page, play, sent } = await aPage("player");
-    expect(page.playCrawl("Mine", "Look at me.", "fast")).toBe(false);
-    page.previewCrawl("Mine", "Look at me.", "fast");
+    expect(page.playCrawl("Mine", "Look at me.", "fast", "lean")).toBe(false);
+    page.previewCrawl("Mine", "Look at me.", "fast", "lean");
     expect(page.state.crawl).toBeNull();
     play("crawl00001");
     page.pauseCrawl();
@@ -389,19 +410,19 @@ describe("the page: what the room sends is what's on screen", () => {
     expect(sent).toEqual([]);
   });
 
-  it("the GM's Play sends the heading, the words and the speed, tidied, and nothing shows until the room sends it back", async () => {
+  it("the GM's Play sends the heading, the words, the speed and the look, tidied, and nothing shows until the room sends it back", async () => {
     const { page, sent } = await aPage("gm");
-    expect(page.playCrawl("  ", `  ${RECAP}  \n\n\n`, "slow")).toBe(true);
-    expect(sent).toEqual([{ t: "crawl", op: "play", title: "Last time…", text: RECAP, speed: "slow" }]);
+    expect(page.playCrawl("  ", `  ${RECAP}  \n\n\n`, "slow", "flat")).toBe(true);
+    expect(sent).toEqual([{ t: "crawl", op: "play", title: "Last time…", text: RECAP, speed: "slow", look: "flat" }]);
     expect(page.state.crawl).toBeNull();
     // No words: nothing to send.
-    expect(page.playCrawl("Last time…", "   ", "slow")).toBe(false);
+    expect(page.playCrawl("Last time…", "   ", "slow", "flat")).toBe(false);
     expect(sent).toHaveLength(1);
   });
 
   it("the GM can't play one while the connection is down, and is told so", async () => {
     const { page, sent } = await aPage("gm", { connected: false });
-    expect(page.playCrawl("Last time…", RECAP, "medium")).toBe(false);
+    expect(page.playCrawl("Last time…", RECAP, "medium", "lean")).toBe(false);
     expect(sent).toEqual([]);
     expect(page.state.toasts.at(-1)?.text).toBe("You're not connected, so the players wouldn't see it. Try again in a moment.");
   });
@@ -427,8 +448,8 @@ describe("the page: what the room sends is what's on screen", () => {
 
   it("a preview is the GM's alone: it plays, pauses and closes without a word to the room", async () => {
     const { page, sent } = await aPage("gm");
-    page.previewCrawl("", `${RECAP}\n\n\n`, "fast");
-    expect(page.state.crawl).toMatchObject({ title: "Last time…", text: RECAP, speed: "fast", preview: true, at: 0, since: Date.now() });
+    page.previewCrawl("", `${RECAP}\n\n\n`, "fast", "flat");
+    expect(page.state.crawl).toMatchObject({ title: "Last time…", text: RECAP, speed: "fast", look: "flat", preview: true, at: 0, since: Date.now() });
     vi.advanceTimersByTime(3_000);
     page.pauseCrawl();
     expect(page.state.crawl).toMatchObject({ at: 3_000, since: null });
@@ -436,7 +457,7 @@ describe("the page: what the room sends is what's on screen", () => {
     page.stopCrawl();
     expect(page.state.crawl).toBeNull();
     // It ends by itself too.
-    page.previewCrawl("", RECAP, "fast");
+    page.previewCrawl("", RECAP, "fast", "lean");
     vi.advanceTimersByTime(crawlMs(RECAP, "fast"));
     expect(page.state.crawl).toBeNull();
     expect(sent).toEqual([]);
@@ -444,7 +465,7 @@ describe("the page: what the room sends is what's on screen", () => {
 
   it("the real one takes a preview's place, and a newer one an older one's", async () => {
     const { page, play } = await aPage("gm");
-    page.previewCrawl("", RECAP, "slow");
+    page.previewCrawl("", RECAP, "slow", "lean");
     vi.advanceTimersByTime(20_000);
     play("crawl00001", "fast");
     expect(page.state.crawl).toMatchObject({ id: "crawl00001", preview: false, at: 0 });

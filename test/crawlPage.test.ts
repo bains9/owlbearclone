@@ -2,7 +2,7 @@
 // The opening crawl on the page (23 December 2026): the screen everyone gets (ui/Crawl.tsx
 // CrawlScreen: the heading, then the words, as plain words whatever is in them; Close for a player,
 // Pause and Stop for everyone for the GM, nothing to press on a table display), the GM's window
-// (CrawlDialog: a heading, the words, a campaign note's words, the speed with its running time,
+// (CrawlDialog: a heading, the words, a campaign note's words, the look, the speed with its running time,
 // Preview and Play for everyone), a note's words for it, and the guide. Its rules, the room's side
 // and the page's state are in crawl.test.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -57,7 +57,7 @@ function aPage(role: Player["role"], display = false): RoomClient {
   room.store.set({ me, players: [me] });
   return room;
 }
-const crawl = (over: Partial<CrawlShow> = {}): CrawlShow => ({ id: "crawl00001", title: CRAWL_TITLE, text: RECAP, speed: "medium", preview: false, still: false, at: 0, since: Date.now(), ...over });
+const crawl = (over: Partial<CrawlShow> = {}): CrawlShow => ({ id: "crawl00001", title: CRAWL_TITLE, text: RECAP, speed: "medium", look: "lean", preview: false, still: false, at: 0, since: Date.now(), ...over });
 const show = (room: RoomClient, what: FunctionComponent) => act(() => render(h(RoomContext.Provider, { value: room }, h(what, {})), el));
 const button = (words: string) => Array.from(el.querySelectorAll("button")).find((b) => b.textContent?.trim() === words);
 const click = (b: Element | undefined) => act(() => void (b as HTMLElement).click());
@@ -80,6 +80,25 @@ describe("the screen everyone gets", () => {
     expect(screen.getAttribute("aria-label")).toBe("Opening crawl: Last time…");
     expect(screen.querySelector(".crawl-title")!.textContent).toBe("Last time…");
     expect(Array.from(screen.querySelectorAll(".crawl-words p")).map((p) => p.textContent)).toEqual(["The party crossed the river at dusk.\nNobody saw the boat.", "By morning the bridge was gone."]);
+  });
+
+  it("puts the words on a leaning page or a flat one, as the GM picked", async () => {
+    const room = aPage("player");
+    show(room, CrawlScreen);
+    act(() => room.store.set({ crawl: crawl({ look: "lean" }) }));
+    expect(el.querySelector(".crawl")!.classList.contains("lean")).toBe(true);
+    // The words are on the page that leans, which is inside what fades them out.
+    expect(el.querySelector(".crawl-lens > .crawl-plane > .crawl-words")).not.toBeNull();
+    act(() => room.store.set({ crawl: crawl({ id: "crawl00002", look: "flat" }) }));
+    expect(el.querySelector(".crawl")!.classList.contains("lean")).toBe(false);
+    expect(el.querySelector(".crawl-lens > .crawl-plane > .crawl-words")).not.toBeNull();
+    // Leaning is a tip back from the bottom edge towards a horizon above the screen; flat has no tip.
+    const css = await source("src/client/styles.css");
+    expect(css).toMatch(/\n\.crawl\.lean \.crawl-plane \{\s*transform-origin: 50% 100%;\s*transform: rotateX\(32deg\);\s*\}/);
+    expect(css).toMatch(/\n\.crawl\.lean \.crawl-lens \{\s*perspective: 78vh;\s*perspective-origin: 50% 100%;/);
+    expect(css).not.toMatch(/\n\.crawl-plane \{[^}]*transform/);
+    // Either way the words travel the length of their page in the same time.
+    expect(css).toContain("transform: translateY(calc(-100% - var(--crawl-reach)));");
   });
 
   it("shows the words as words, whatever is in them: nothing in a crawl is ever read as HTML", async () => {
@@ -200,9 +219,11 @@ describe("the screen everyone gets", () => {
   it("is a still page with reduced motion: the same heading and words, to scroll, and Close", () => {
     const room = aPage("player");
     show(room, CrawlScreen);
-    act(() => room.store.set({ crawl: crawl({ still: true }) }));
+    act(() => room.store.set({ crawl: crawl({ still: true, look: "lean" }) }));
     const screen = el.querySelector(".crawl")!;
     expect(screen.classList.contains("still")).toBe(true);
+    // A still page doesn't lean, whatever was picked.
+    expect(screen.classList.contains("lean")).toBe(false);
     expect(screen.querySelector(".crawl-title")!.textContent).toBe("Last time…");
     expect(screen.querySelectorAll(".crawl-words p")).toHaveLength(2);
     expect(button("Close")).toBeTruthy();
@@ -284,7 +305,11 @@ describe("the GM's window", () => {
   const heading = () => el.querySelector<HTMLInputElement>('input[aria-label="Heading"]')!;
   const box = () => el.querySelector<HTMLTextAreaElement>("textarea")!;
 
-  it("is the GM's only, and opens on a heading of Last time…, an empty box and Medium", () => {
+  const speed = () => el.querySelector('[aria-label="Speed"]')!;
+  const looks = () => el.querySelector('[aria-label="Look"]')!;
+  const pick = (group: Element, words: string) => click(Array.from(group.querySelectorAll(".seg-btn")).find((b) => b.textContent === words));
+
+  it("is the GM's only, and opens on a heading of Last time…, an empty box, Leaning and Medium", () => {
     const player = aPage("player");
     show(player, CrawlDialog);
     act(() => player.store.set({ crawlEdit: {} }));
@@ -295,8 +320,10 @@ describe("the GM's window", () => {
     expect(heading().value).toBe("Last time…");
     expect(heading().maxLength).toBe(60);
     expect(box().value).toBe("");
-    expect(el.querySelector(".seg-btn.active")!.textContent).toBe("Medium");
-    expect(Array.from(el.querySelectorAll(".seg-btn")).map((b) => b.textContent)).toEqual(["Slow", "Medium", "Fast"]);
+    expect(speed().querySelector(".seg-btn.active")!.textContent).toBe("Medium");
+    expect(Array.from(speed().querySelectorAll(".seg-btn")).map((b) => b.textContent)).toEqual(["Slow", "Medium", "Fast"]);
+    expect(looks().querySelector(".seg-btn.active")!.textContent).toBe("Leaning");
+    expect(Array.from(looks().querySelectorAll(".seg-btn")).map((b) => b.textContent)).toEqual(["Leaning", "Flat"]);
     expect(el.textContent).toContain("0 of 4,000 characters");
     expect(el.textContent).toContain("Only these words go to the players. A blank line starts a new paragraph.");
     // Nothing to play yet.
@@ -309,9 +336,14 @@ describe("the GM's window", () => {
     type(box(), RECAP);
     expect(el.textContent).toContain(`${RECAP.length} of 4,000 characters`);
     expect(el.querySelector(".crawl-runs")!.textContent).toBe(`Runs ${crawlTime(crawlMs(RECAP, "medium"))}`);
-    click(Array.from(el.querySelectorAll(".seg-btn")).find((b) => b.textContent === "Slow"));
+    pick(speed(), "Slow");
     expect(el.querySelector(".crawl-runs")!.textContent).toBe(`Runs ${crawlTime(crawlMs(RECAP, "slow"))}`);
-    expect(el.querySelector(".seg-btn.active")!.getAttribute("aria-pressed")).toBe("true");
+    expect(speed().querySelector(".seg-btn.active")!.getAttribute("aria-pressed")).toBe("true");
+    // The look changes how it goes up the screen, not how long it takes.
+    pick(looks(), "Flat");
+    expect(looks().querySelector(".seg-btn.active")!.textContent).toBe("Flat");
+    expect(looks().querySelector(".seg-btn.active")!.getAttribute("aria-pressed")).toBe("true");
+    expect(el.querySelector(".crawl-runs")!.textContent).toBe(`Runs ${crawlTime(crawlMs(RECAP, "slow"))}`);
   });
 
   it("Preview plays it for the GM alone and keeps the window; Play for everyone sends it and closes the window", () => {
@@ -322,11 +354,14 @@ describe("the GM's window", () => {
     type(heading(), "The Thaw");
     type(box(), RECAP);
     click(button("Preview"));
-    expect(preview).toHaveBeenCalledWith("The Thaw", RECAP, "medium");
+    expect(preview).toHaveBeenCalledWith("The Thaw", RECAP, "medium", "lean");
+    pick(looks(), "Flat");
+    click(button("Preview"));
+    expect(preview).toHaveBeenLastCalledWith("The Thaw", RECAP, "medium", "flat");
     expect(play).not.toHaveBeenCalled();
     expect(el.querySelector(".modal")).not.toBeNull();
     click(button("Play for everyone"));
-    expect(play).toHaveBeenCalledWith("The Thaw", RECAP, "medium");
+    expect(play).toHaveBeenCalledWith("The Thaw", RECAP, "medium", "flat");
     expect(room.state.crawlEdit).toBeNull();
     expect(el.querySelector(".modal")).toBeNull();
   });
@@ -341,25 +376,27 @@ describe("the GM's window", () => {
     expect(box().value).toBe(RECAP);
   });
 
-  it("keeps the heading, the words and the speed on the device for the room, for the night of the game", () => {
+  it("keeps the heading, the words, the look and the speed on the device for the room, for the night of the game", () => {
     const room = aPage("gm");
     open(room);
     type(heading(), "The Thaw");
     type(box(), RECAP);
-    click(Array.from(el.querySelectorAll(".seg-btn")).find((b) => b.textContent === "Fast"));
-    expect(loadCrawlDraft(ROOM)).toEqual({ title: "The Thaw", text: RECAP, speed: "fast" });
+    pick(speed(), "Fast");
+    pick(looks(), "Flat");
+    expect(loadCrawlDraft(ROOM)).toEqual({ title: "The Thaw", text: RECAP, speed: "fast", look: "flat" });
     // Closed and opened again, another day.
     act(() => room.store.set({ crawlEdit: null }));
     act(() => room.store.set({ crawlEdit: {} }));
     expect(heading().value).toBe("The Thaw");
     expect(box().value).toBe(RECAP);
-    expect(el.querySelector(".seg-btn.active")!.textContent).toBe("Fast");
+    expect(speed().querySelector(".seg-btn.active")!.textContent).toBe("Fast");
+    expect(looks().querySelector(".seg-btn.active")!.textContent).toBe("Flat");
     // Another room's is its own; and what isn't a draft is none.
-    expect(loadCrawlDraft("ZyXwVu987654")).toEqual({ title: "Last time…", text: "", speed: "medium" });
+    expect(loadCrawlDraft("ZyXwVu987654")).toEqual({ title: "Last time…", text: "", speed: "medium", look: "lean" });
     kept.set(`tabletop-crawl:${ROOM}`, "{not json");
-    expect(loadCrawlDraft(ROOM)).toEqual({ title: "Last time…", text: "", speed: "medium" });
-    kept.set(`tabletop-crawl:${ROOM}`, JSON.stringify({ title: 4, text: ["x"], speed: "warp" }));
-    expect(loadCrawlDraft(ROOM)).toEqual({ title: "Last time…", text: "", speed: "medium" });
+    expect(loadCrawlDraft(ROOM)).toEqual({ title: "Last time…", text: "", speed: "medium", look: "lean" });
+    kept.set(`tabletop-crawl:${ROOM}`, JSON.stringify({ title: 4, text: ["x"], speed: "warp", look: "sideways" }));
+    expect(loadCrawlDraft(ROOM)).toEqual({ title: "Last time…", text: "", speed: "medium", look: "lean" });
   });
 
   it("won't play more than 4,000 characters, and says how many too many rather than cutting them", () => {
@@ -379,7 +416,7 @@ describe("the GM's window", () => {
   });
 
   it("opened from a note, starts with that note's words, and can put back what was there", () => {
-    saveCrawlDraft(ROOM, { title: "The Thaw", text: "What I wrote on Tuesday.", speed: "slow" });
+    saveCrawlDraft(ROOM, { title: "The Thaw", text: "What I wrote on Tuesday.", speed: "slow", look: "lean" });
     const room = aPage("gm");
     open(room, { text: RECAP, from: "Session 12" });
     expect(box().value).toBe(RECAP);
@@ -418,7 +455,7 @@ describe("the guide", () => {
     expect(news.intro).toContain("The latest updates came out on 23 December 2026.");
     expect(news.parts[0].title).toBe("GM: an opening crawl for session night (23 December 2026)");
     const words = all(news.parts[0]);
-    for (const w of ["**More**", "**Opening crawl**", "**Heading**", "**Words**", "**Preview**", "**Play for everyone**", "**Pause**", "**Stop for everyone**", "**Close**", "4,000", "joins", "no sound"]) expect(words).toContain(w);
+    for (const w of ["**More**", "**Opening crawl**", "**Heading**", "**Words**", "**Leaning**", "**Flat**", "**Preview**", "**Play for everyone**", "**Pause**", "**Stop for everyone**", "**Close**", "4,000", "joins", "no sound"]) expect(words).toContain(w);
   });
 
   it("has a part of its own in Campaign notes, naming everything as the window and the screen do", async () => {
@@ -433,11 +470,11 @@ describe("the guide", () => {
       if (elsewhere.includes(label)) continue;
       expect(win.includes(label) || shared.includes(`"${label}"`), label).toBe(true);
     }
-    for (const w of ["**Opening crawl**", "**Heading**", "**Words**", "**Take the words from a note**", "**Slow**", "**Medium**", "**Fast**", "**Runs**", "**Preview**", "**Play for everyone**", "**Pause**", "**Resume**", "**Stop for everyone**", "**Close**", "**Close preview**", "**Put back what was there**"]) {
+    for (const w of ["**Opening crawl**", "**Heading**", "**Words**", "**Take the words from a note**", "**Look**", "**Leaning**", "**Flat**", "**Slow**", "**Medium**", "**Fast**", "**Runs**", "**Preview**", "**Play for everyone**", "**Pause**", "**Resume**", "**Stop for everyone**", "**Close**", "**Close preview**", "**Put back what was there**"]) {
       expect(words).toContain(w);
     }
     // What it promises: only the words in the box go, nothing is kept, and who doesn't see it.
-    for (const w of ["4,000 characters", "Only the words in the box", "your own callouts", "joins after", "reduced motion", "table display", "no sound", "this device"]) expect(words).toContain(w);
+    for (const w of ["4,000 characters", "Only the words in the box", "your own callouts", "joins after", "reduced motion", "table display", "no sound", "this device", "same time"]) expect(words).toContain(w);
   });
 
   it("tells players what it is and how to close it", () => {

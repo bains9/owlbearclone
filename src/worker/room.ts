@@ -34,7 +34,7 @@ import type { ClientMsg, Ephemeral, ServerMsg } from "../shared/protocol";
 import { CLOSE_DELETED, CLOSE_NOT_FOUND, MEASURE_SHAPES } from "../shared/protocol";
 import { cleanFx, fxVersion } from "../shared/spellfx";
 import { STING_GAP_MS, isSting } from "../shared/sounds";
-import { CRAWL_GAP_MS, cleanCrawlText, cleanCrawlTitle, isCrawlSpeed } from "../shared/crawl";
+import { CRAWL_GAP_MS, CRAWL_LOOK, cleanCrawlText, cleanCrawlTitle, isCrawlLook, isCrawlSpeed } from "../shared/crawl";
 import { lookVersion } from "../shared/zones";
 import {
   DEFAULT_SETTINGS,
@@ -1645,14 +1645,22 @@ export class Room extends DurableObject<Env> {
         // displays too, and never kept, so a page that joins later gets nothing of it. Only its words
         // go, tidied and capped here whatever the page sent.
         if (!gm) return this.deny(ws);
-        const m = msg as { op?: unknown; id?: unknown; at?: unknown; title?: unknown; text?: unknown; speed?: unknown };
+        const m = msg as { op?: unknown; id?: unknown; at?: unknown; title?: unknown; text?: unknown; speed?: unknown; look?: unknown };
         if (m.op === "play") {
           const text = cleanCrawlText(m.text);
           if (!text) return;
           const now = Date.now();
           if (now - (this.lastCrawlAt || 0) < CRAWL_GAP_MS) return;
           this.lastCrawlAt = now;
-          this.broadcast({ t: "crawl", op: "play", id: randomId(10), title: cleanCrawlTitle(m.title), text, speed: isCrawlSpeed(m.speed) ? m.speed : "medium" });
+          this.broadcast({
+            t: "crawl",
+            op: "play",
+            id: randomId(10),
+            title: cleanCrawlTitle(m.title),
+            text,
+            speed: isCrawlSpeed(m.speed) ? m.speed : "medium",
+            look: isCrawlLook(m.look) ? m.look : CRAWL_LOOK,
+          });
           return;
         }
         // Which one, as the room named it; a page with another on screen, or none, takes no notice.

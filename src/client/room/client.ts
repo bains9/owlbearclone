@@ -7,7 +7,7 @@ import type { Character, CharactersReply } from "../../shared/characters";
 import type { LibraryEntry } from "../../shared/library";
 import type { DiceSetId } from "../../shared/diceSets";
 import type { StingId } from "../../shared/sounds";
-import { cleanCrawlText, cleanCrawlTitle, crawlMs, type CrawlSpeed } from "../../shared/crawl";
+import { CRAWL_LOOK, cleanCrawlText, cleanCrawlTitle, crawlMs, isCrawlLook, type CrawlLook, type CrawlSpeed } from "../../shared/crawl";
 import { crawlAt, crawlStill, type CrawlShow } from "../crawl";
 import type { Handout, VaultIndex } from "../../shared/vault";
 import { MAX_EXPLORE_BATCH, addExplored, emptyBits, exploreSlot, isSceneSlot, keyCells, textToBits } from "../../shared/explore";
@@ -997,21 +997,21 @@ export class RoomClient {
    * held back and sent after a reconnect would come late. False when there was nothing to send, or
    * no way to send it.
    */
-  playCrawl(title: string, text: string, speed: CrawlSpeed): boolean {
+  playCrawl(title: string, text: string, speed: CrawlSpeed, look: CrawlLook): boolean {
     if (!this.isGm || this.display) return false;
     const words = cleanCrawlText(text);
     if (!words) return false;
-    if (this.sendCrawl({ t: "crawl", op: "play", title: cleanCrawlTitle(title), text: words, speed })) return true;
+    if (this.sendCrawl({ t: "crawl", op: "play", title: cleanCrawlTitle(title), text: words, speed, look })) return true;
     this.toast("You're not connected, so the players wouldn't see it. Try again in a moment.", "error");
     return false;
   }
 
   /** GM: plays it on this page alone, to see how it looks and how long it runs. Nothing is sent. */
-  previewCrawl(title: string, text: string, speed: CrawlSpeed): void {
+  previewCrawl(title: string, text: string, speed: CrawlSpeed, look: CrawlLook): void {
     if (!this.isGm || this.display) return;
     const words = cleanCrawlText(text);
     if (!words) return;
-    this.setCrawl({ id: "preview", title: cleanCrawlTitle(title), text: words, speed, preview: true, still: crawlStill(), at: 0, since: Date.now() });
+    this.setCrawl({ id: "preview", title: cleanCrawlTitle(title), text: words, speed, look, preview: true, still: crawlStill(), at: 0, since: Date.now() });
   }
 
   /** GM: holds the crawl on screen where it is, for everyone (a preview: here). */
@@ -1047,7 +1047,8 @@ export class RoomClient {
   /** What the room sends of a crawl: the one to play, or a pause, a carrying on or a stop for the one on screen. */
   private onCrawl(msg: Extract<ServerMsg, { t: "crawl" }>): void {
     if (msg.op === "play") {
-      this.setCrawl({ id: msg.id, title: msg.title, text: msg.text, speed: msg.speed, preview: false, still: crawlStill(), at: 0, since: Date.now() });
+      const look = isCrawlLook(msg.look) ? msg.look : CRAWL_LOOK;
+      this.setCrawl({ id: msg.id, title: msg.title, text: msg.text, speed: msg.speed, look, preview: false, still: crawlStill(), at: 0, since: Date.now() });
       return;
     }
     const c = this.state.crawl;

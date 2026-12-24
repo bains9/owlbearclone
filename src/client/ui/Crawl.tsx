@@ -2,16 +2,16 @@
 //
 // CrawlScreen is what everyone in the room gets, over the map and every panel: the heading alone
 // for a moment, then the words rising slowly from the bottom and fading into the dark before the
-// top. A player has Close, for their own screen; the GM has Pause and Stop for everyone (a preview:
+// top: on a page that leans back into the distance, or flat and full size, as the GM picked. A player has Close, for their own screen; the GM has Pause and Stop for everyone (a preview:
 // Close preview); a table display has nothing to press. With reduced motion it's the same words as
 // a still page to scroll. The words are only ever shown as words: nothing in a crawl is read as HTML.
 //
 // CrawlDialog is the GM's window: a heading, the words (typed, pasted, or taken from one of their
-// campaign notes, read as Campaign notes reads it), the speed with how long it will run, Preview
-// (their own screen only) and Play for everyone.
+// campaign notes, read as Campaign notes reads it), the look (leaning or flat), the speed with how
+// long it will run, Preview (their own screen only) and Play for everyone.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Eye, Pause, Play, Search, Square, X } from "lucide-preact";
-import { CRAWL_INTRO_MS, CRAWL_LIMITS, CRAWL_SPEEDS, CRAWL_TITLE, crawlLength, crawlMs, crawlParagraphs, crawlScrollMs, crawlTime, tidyCrawlText, type CrawlSpeed } from "../../shared/crawl";
+import { CRAWL_INTRO_MS, CRAWL_LIMITS, CRAWL_LOOKS, CRAWL_SPEEDS, CRAWL_TITLE, crawlLength, crawlMs, crawlParagraphs, crawlScrollMs, crawlTime, tidyCrawlText, type CrawlLook, type CrawlSpeed } from "../../shared/crawl";
 import { noteRef, parseNoteRef, type VaultSearchHit } from "../../shared/vault";
 import { crawlAt, loadCrawlDraft, noteWords, saveCrawlDraft, type CrawlShow } from "../crawl";
 import { safeHtml } from "../safeHtml";
@@ -87,7 +87,7 @@ function Screen(props: { crawl: CrawlShow }) {
   return (
     <div
       ref={root}
-      class={cx("crawl", paused && "paused", c.still && "still", c.preview && "preview", display && "on-display")}
+      class={cx("crawl", c.look === "lean" && !c.still && "lean", paused && "paused", c.still && "still", c.preview && "preview", display && "on-display")}
       role="dialog"
       aria-modal="true"
       aria-label={`Opening crawl: ${c.title}`}
@@ -101,10 +101,13 @@ function Screen(props: { crawl: CrawlShow }) {
         <div class="crawl-back" />
         <h1 class="crawl-title">{c.title}</h1>
         <div class="crawl-lens">
-          <div class="crawl-words">
-            {paragraphs.map((p, i) => (
-              <p key={i}>{p}</p>
-            ))}
+          {/* The page the words are on: upright, or tipped back from the bottom edge (.crawl.lean). */}
+          <div class="crawl-plane">
+            <div class="crawl-words">
+              {paragraphs.map((p, i) => (
+                <p key={i}>{p}</p>
+              ))}
+            </div>
           </div>
         </div>
       </div>
@@ -161,6 +164,7 @@ function CrawlWindow(props: { edit: { text?: string; from?: string }; onClose: (
   const [title, setTitle] = useState(draft.title);
   const [text, setText] = useState(given ?? draft.text);
   const [speed, setSpeed] = useState<CrawlSpeed>(draft.speed);
+  const [look, setLook] = useState<CrawlLook>(draft.look);
   // The note the words in the box came from, and what was in the box before them.
   const [from, setFrom] = useState<string | null>(given !== undefined ? (props.edit.from ?? "your note") : null);
   const [before, setBefore] = useState<string | null>(given !== undefined && draft.text.trim() && draft.text !== given ? draft.text : null);
@@ -170,7 +174,7 @@ function CrawlWindow(props: { edit: { text?: string; from?: string }; onClose: (
   const box = useRef<HTMLTextAreaElement>(null);
 
   // Kept on the device as it's written: a crawl made before the game is here on the night.
-  useEffect(() => saveCrawlDraft(room.roomId, { title, text, speed }), [room.roomId, title, text, speed]);
+  useEffect(() => saveCrawlDraft(room.roomId, { title, text, speed, look }), [room.roomId, title, text, speed, look]);
   // The words are what's being worked on: the caret starts there.
   useEffect(() => box.current?.focus(), []);
   useEffect(() => {
@@ -283,6 +287,22 @@ function CrawlWindow(props: { edit: { text?: string; from?: string }; onClose: (
       )}
       <div class="crawl-speed">
         <div class="field">
+          <span>Look</span>
+          <div class="seg" role="group" aria-label="Look">
+            {CRAWL_LOOKS.map((l) => (
+              <button
+                key={l.id}
+                class={cx("seg-btn wide", look === l.id && "active")}
+                aria-pressed={look === l.id}
+                title={l.id === "lean" ? "The words on a page that leans back into the distance, smaller as they climb" : "The words full size all the way up: the easiest to read from across a room"}
+                onClick={() => setLook(l.id)}
+              >
+                {l.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div class="field">
           <span>Speed</span>
           <div class="seg" role="group" aria-label="Speed">
             {CRAWL_SPEEDS.map((s) => (
@@ -300,14 +320,14 @@ function CrawlWindow(props: { edit: { text?: string; from?: string }; onClose: (
       </div>
       <div class="dialog-actions crawl-actions">
         <span class="small muted">It plays on every screen in the room at once. Anyone who joins after it starts doesn't see it.</span>
-        <button class="btn" disabled={!ready} title="Play it on your screen only: nobody else sees it" onClick={() => room.previewCrawl(title, text, speed)}>
+        <button class="btn" disabled={!ready} title="Play it on your screen only: nobody else sees it" onClick={() => room.previewCrawl(title, text, speed, look)}>
           Preview
         </button>
         <button
           class="btn btn-primary"
           disabled={!ready}
           onClick={() => {
-            if (room.playCrawl(title, text, speed)) props.onClose();
+            if (room.playCrawl(title, text, speed, look)) props.onClose();
           }}
         >
           Play for everyone
