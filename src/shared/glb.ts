@@ -105,6 +105,15 @@ function placing(n: GltfNode): Mat {
 
 /** The model inside a .glb file's bytes, or why it can't be one of a pose's models. */
 export function checkModel(bytes: Uint8Array): ModelInfo | { refusal: string } {
+  try {
+    return inspectModel(bytes);
+  } catch {
+    // Its lists weren't lists, or something else inside wasn't what a glTF has there.
+    return { refusal: "That model's file is damaged or cut short: save it again as .glb." };
+  }
+}
+
+function inspectModel(bytes: Uint8Array): ModelInfo | { refusal: string } {
   const not = { refusal: "That isn't a 3D model Table can open: it takes one .glb file (binary glTF 2.0)." };
   if (bytes.byteLength > MODEL_MAX_BYTES) {
     return { refusal: `That model is ${(bytes.byteLength / 1024 / 1024).toFixed(1)} MB: a model can be 2 MB at most. Make it simpler, or its texture smaller.` };
