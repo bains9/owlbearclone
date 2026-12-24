@@ -2989,7 +2989,7 @@ export const GUIDE: GuideSection[] = [
         "only": "own-computer",
         "steps": [
           "On the computer running Tabletop, voice chat works as it does anywhere: click **Join voice**.",
-          "On the other devices in the house it can't work. Use another app for talking."
+          "On devices that joined by your home-network address it can't work. Use another app for talking."
         ],
         "notes": [
           "A browser gives a page the microphone only over HTTPS, or on the computer itself, and a table shared inside a house is plain HTTP.",
@@ -5121,7 +5121,7 @@ export const GUIDE: GuideSection[] = [
           "Start Tabletop with `--setup`. On Windows, open its folder and run `Tabletop.cmd --setup`. On Linux, run `tabletop --setup`.",
           "Choose the GM password. For this it has to be at least 12 characters, because anyone who has the link can try to guess it.",
           "At \"Who can join your table?\", type `3` and press Enter.",
-          "It asks whether you have a web address of your own for it. Press Enter for no.",
+          "It asks whether you have a web address of your own for it. Type `n` and press Enter.",
           "The window now shows a link that starts with `https://` and ends with `trycloudflare.com`. Send it to your players, or copy a room's link with **Copy invite link**."
         ],
         "notes": [
@@ -5150,7 +5150,7 @@ export const GUIDE: GuideSection[] = [
           "With an address that stays, players keep who they are from one session to the next, and old invite links keep working.",
           "Tabletop keeps the token in `settings.json`, beside the GM password, in the folder your rooms are in. Anyone who can read that file can run your tunnel.",
           "If you use another port, the tunnel has to send your address to that port.",
-          "To go back to a link made each time, start it with `--setup` again and press Enter at the question about an address of your own."
+          "To go back to a link made each time, start it with `--setup` again and type `n` at the question about an address of your own."
         ]
       },
       {
