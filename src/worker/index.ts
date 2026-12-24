@@ -186,6 +186,8 @@ async function route(request: Request, env: Env, url: URL, reach: Reach | null):
       ...(dungeonPort ? { dungeonPort } : {}),
       ...(home ? { home } : {}),
       ...(env.LOCAL_SERVER ? { local: true } : {}),
+      // New each time the local server starts: its launcher asks for it through the public address, to know that address leads here.
+      ...(env.LOCAL_SERVER && env.START_ID ? { start: env.START_ID } : {}),
     });
   }
 

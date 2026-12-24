@@ -6,7 +6,7 @@
 //
 // A table run on a GM's own computer (local-server/) has settings of its own kind, which that
 // server sets and a deployed table never has: the Dungeon installed beside it (dungeonPort) and
-// the address its home network knows it by (home).
+// the address other devices know it by (home): its home network's, or its public one.
 
 export interface TableSettings {
   /** Dungeon's address, as "https://dungeon.example.com/", or null for a table without one. */
@@ -20,8 +20,9 @@ export interface TableSettings {
   /** The lines shown under "Loading map…", one at a time. Empty for none. */
   lines: string[];
   /**
-   * For a table run on the GM's own computer and shared with their home network: the address
-   * other devices there open it at, as "http://192.168.1.20:5230". Null for every other table.
+   * For a table run on the GM's own computer and shared: the address other devices open it at.
+   * Shared with the home network, "http://192.168.1.20:5230"; shared over the internet, the
+   * HTTPS address its tunnel has. Null for every other table.
    */
   home: string | null;
 }
@@ -69,13 +70,15 @@ export interface Here {
  * Where a table's Dungeon is, for someone who has the table open at `here`: the address that
  * was set or, with Dungeon beside it on a GM's own computer, that computer at Dungeon's port,
  * by the name `here` has for it ("http://192.168.1.20:5231/" for a phone on the home network,
- * "http://localhost:5231/" on the computer itself). Null for a table without one.
+ * "http://localhost:5231/" on the computer itself). Null for a table without one, and for
+ * someone who has such a table open over HTTPS: they came in through its tunnel, which leads
+ * to the table alone, and that port is only on the computer at home.
  */
 export function dungeonAddress(set: { dungeon?: unknown; dungeonPort?: unknown } | null | undefined, here: Here | null | undefined): string | null {
   const fixed = cleanDungeonUrl(set?.dungeon);
   if (fixed) return fixed;
   const port = cleanPort(set?.dungeonPort);
-  if (port === null || !here || !here.hostname || !/^https?:$/.test(here.protocol)) return null;
+  if (port === null || !here || !here.hostname || here.protocol !== "http:") return null;
   return `${here.protocol}//${here.hostname}:${port}/`;
 }
 
@@ -121,6 +124,19 @@ export function cleanHomeAddress(raw: unknown): string | null {
   }
 }
 
+/** A table's public address as a page may keep it: an HTTPS origin and nothing after it, or null. */
+export function cleanPublicAddress(raw: unknown): string | null {
+  if (typeof raw !== "string" || raw.length > 300) return null;
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash) return null;
+  return isLocalHost(url.hostname) ? null : url.origin;
+}
+
 /**
  * Settings as a page keeps them, from whatever the server sent. Given where the page is, its
  * `dungeon` is where Dungeon is from there: a Dungeon beside the table as well as one with an
@@ -128,5 +144,5 @@ export function cleanHomeAddress(raw: unknown): string | null {
  */
 export function cleanTableSettings(raw: unknown, here: Here | null = null): TableSettings {
   const o = (typeof raw === "object" && raw !== null ? raw : {}) as { dungeon?: unknown; dungeonPort?: unknown; lines?: unknown; home?: unknown };
-  return { dungeon: dungeonAddress(o, here), dungeonPort: cleanPort(o.dungeonPort), lines: cleanLines(o.lines), home: cleanHomeAddress(o.home) };
+  return { dungeon: dungeonAddress(o, here), dungeonPort: cleanPort(o.dungeonPort), lines: cleanLines(o.lines), home: cleanHomeAddress(o.home) ?? cleanPublicAddress(o.home) };
 }

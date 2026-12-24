@@ -123,4 +123,17 @@ describe("the app itself, asked at an address", () => {
     // And the address it had before this start is no longer answered.
     expect((await ask("https://old-words-there.trycloudflare.com/", "old-words-there.trycloudflare.com", own)).status).toBe(421);
   });
+  it("answers who it is: its start value, its public address for links, and no Dungeon for someone on the internet", async () => {
+    const own = { ...deployed, LOCAL_SERVER: "yes", PUBLIC_ADDRESS: "https://plain-words-here.trycloudflare.com", DUNGEON_PORT: 5231, START_ID: "s1" };
+    const host = "plain-words-here.trycloudflare.com";
+    const outside = (await (await ask(`https://${host}/api/me`, host, own)).json()) as Record<string, unknown>;
+    expect(outside).toMatchObject({ local: true, start: "s1", home: "https://plain-words-here.trycloudflare.com", dungeon: null });
+    expect((await ask(`https://${host}/api/dungeon/hop`, host, own)).status).toBe(404);
+    const here = (await (await ask("http://localhost:5230/api/me", "localhost:5230", own)).json()) as Record<string, unknown>;
+    expect(here).toMatchObject({ local: true, start: "s1", home: "https://plain-words-here.trycloudflare.com", dungeon: "http://localhost:5231/" });
+    // A deployed table says nothing of the kind, whatever its settings were made to hold.
+    const elsewhere = (await (await ask("https://table.example.com/api/me", "table.example.com", { ...deployed, START_ID: "s1", PUBLIC_ADDRESS: "https://plain-words-here.trycloudflare.com" })).json()) as Record<string, unknown>;
+    expect(elsewhere.start).toBeUndefined();
+    expect(elsewhere.home).toBeUndefined();
+  });
 });

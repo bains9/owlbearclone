@@ -254,3 +254,40 @@ describe("a room's hello", () => {
     for (const c of [player, display]) expect("table" in r.hello(c)).toBe(false);
   });
 });
+
+describe("a table on its GM's own computer, shared over the internet", () => {
+  const PUBLIC = "https://plain-words-here.trycloudflare.com";
+
+  it("gives the public address for links", () => {
+    expect(tableSettings({ LOCAL_SERVER: "yes", PUBLIC_ADDRESS: PUBLIC }).home).toBe(PUBLIC);
+    // Only the local server's word counts: a deployed table has no such address.
+    expect(tableSettings({ PUBLIC_ADDRESS: PUBLIC }).home).toBeNull();
+    expect(tableSettings({ LOCAL_SERVER: "yes", PUBLIC_ADDRESS: "http://192.168.1.20:5230" }).home).toBeNull();
+    // Shared with the home network instead, it's the home address as before.
+    expect(tableSettings({ LOCAL_SERVER: "yes", PLAIN_HTTP: "home-network", HOME_ADDRESS: "http://192.168.1.20:5230" }).home).toBe("http://192.168.1.20:5230");
+  });
+
+  it("lets a page keep that address, and nothing that isn't one", () => {
+    expect(cleanTableSettings({ home: PUBLIC }).home).toBe(PUBLIC);
+    expect(cleanTableSettings({ home: "http://192.168.1.20:5230" }).home).toBe("http://192.168.1.20:5230");
+    for (const no of ["https://localhost", "https://user:pw@x.example.com", "javascript:alert(1)", "https://x.example.com/path", "https://x.example.com/?q=1", "http://x.example.com"]) expect(cleanTableSettings({ home: no }).home, no).toBeNull();
+  });
+
+  it("makes the GM's copied links with it, on the computer the table runs on", () => {
+    setHomeAddress(PUBLIC);
+    expect(linkOrigin({ hostname: "localhost", origin: "http://localhost:5230" })).toBe(PUBLIC);
+    expect(linksStayHere({ hostname: "localhost", origin: "http://localhost:5230" })).toBe(false);
+    // A player who came in by the public address links to where they are.
+    expect(linkOrigin({ hostname: "plain-words-here.trycloudflare.com", origin: PUBLIC })).toBe(PUBLIC);
+    setHomeAddress(null);
+  });
+
+  it("has no Dungeon beside it for someone who came in over HTTPS: that port is only on the computer at home", () => {
+    expect(dungeonAddress({ dungeonPort: 5231 }, { protocol: "https:", hostname: "plain-words-here.trycloudflare.com" })).toBeNull();
+    expect(dungeonAddress({ dungeonPort: 5231 }, { protocol: "http:", hostname: "localhost" })).toBe("http://localhost:5231/");
+    expect(dungeonAddress({ dungeonPort: 5231 }, { protocol: "http:", hostname: "192.168.1.20" })).toBe("http://192.168.1.20:5231/");
+    // A Dungeon with an address of its own is as before.
+    expect(dungeonAddress({ dungeon: "https://dungeon.example.com" }, { protocol: "https:", hostname: "table.example.com" })).toBe("https://dungeon.example.com/");
+    expect(dungeonFor({ LOCAL_SERVER: "yes", PUBLIC_ADDRESS: PUBLIC, DUNGEON_PORT: 5231 }, new URL(`${PUBLIC}/`))).toBeNull();
+  });
+});
