@@ -42,7 +42,7 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { DUNGEON_WORKER, homeAddresses, serverOptions, untilCron } from "./options.mjs";
 import { listenOnlyHere } from "./private.mjs";
 import { MIN_PASSWORD_INTERNET, SHARES, askForAddress, askForPassword, askForSharing, dataFolder, readSettings, shareProblem, writeSettings } from "./settings.mjs";
-import { movedLines, notSharedLines, sharedLines, startTunnel, stopLeftover, tunnelProgram, untilItAnswers } from "./tunnel.mjs";
+import { notSharedLines, sharedLines, sharer, startTunnel, stopLeftover, tunnelProgram, untilItAnswers } from "./tunnel.mjs";
 import { READY, checkForUpdate, clearDownloads, fetchInstaller, handOver, readInstalled, readSource, systemName, versionLabel } from "./update.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -210,104 +210,62 @@ async function main() {
 
   // A value of this start's own, which the app says back: how the public address is known to lead here.
   const startId = randomUUID();
-  let mf = null;
-  let stopping = false;
+  const internet = settings.share === "internet";
+  // The GM's own address, which stays; without one, an address is made each time.
+  const ownAddress = internet && settings.publicAddress && settings.tunnelToken ? settings.publicAddress : null;
+  const optionsFor = (publicAddress) => serverOptions({ appDir, dataDir, settings, address: others[0], dungeonDir, publicAddress, startId });
+  const first = optionsFor(null);
+
+  // Said by port, and whose, before the runtime finds out in its own words. And before anything is done
+  // about tunnels: a second Tabletop started by mistake stops here, with the first one's way in untouched.
+  if (await taken(settings.port, first.runtime.host)) {
+    throw new Error(`Port ${settings.port} is taken, perhaps by a Tabletop that's already running. Close that one, or start this one on another port: --port ${settings.port + 10}`);
+  }
+  if (first.dungeonPort && (await taken(first.dungeonPort, first.runtime.host))) {
+    throw new Error(`Port ${first.dungeonPort} is taken, and Dungeon would be there. Close what has it, or give Dungeon another: --dungeon-port ${first.dungeonPort + 10}`);
+  }
 
   // The tunnel, for a table shared over the internet (tunnel.mjs). One a copy that was killed outright left
   // running is stopped first, however this one is shared.
   const exe = tunnelProgram(PROGRAM);
   const pidFile = join(dataDir, "tunnel.json");
   await stopLeftover(pidFile, exe);
-  const internet = settings.share === "internet";
-  // The GM's own address, which stays; without one, an address is made each time.
-  const ownAddress = internet && settings.publicAddress && settings.tunnelToken ? settings.publicAddress : null;
-  const optionsFor = (publicAddress) => serverOptions({ appDir, dataDir, settings, address: others[0], dungeonDir, publicAddress, startId });
-  const notAnswering = () =>
-    ownAddress
-      ? `Your address didn't answer as this table. Look at the tunnel's address in Cloudflare, and that it sends visitors to http://localhost:${settings.port}.`
-      : "The link didn't answer as this table.";
-  let tunnel = null;
-  let notShared = null;
-  let diedEarly = false;
-  const again = [];
-  // Once the runtime is up, finding the table isn't shared after all: the app is told it has no public
-  // address (it stops answering there, and stops giving it out for links), and the window says why.
-  const unshare = async (why) => {
-    notShared = why;
-    await mf.setOptions(convertV4MiniflareOptions(optionsFor(null).runtime)).catch(() => undefined);
-    return notSharedLines(why);
-  };
-  // It stopped by itself: started again, a few times. A made address comes back different, and the app is told.
-  const tunnelStopped = async () => {
-    const was = tunnel?.address ?? null;
-    tunnel = null;
-    if (stopping) return;
-    if (!mf) {
-      diedEarly = true;
-      return;
-    }
-    const now = Date.now();
-    while (again.length && now - again[0] > 600_000) again.shift();
-    if (again.length >= 5) {
-      console.log((await unshare("The tunnel keeps stopping.")).join("\n"));
-      return;
-    }
-    again.push(now);
-    console.log("\nThe way in from the internet has stopped. Starting it again…");
-    await new Promise((r) => setTimeout(r, 2000));
-    if (stopping) return;
-    try {
-      const next = await openTunnel();
-      if (stopping) return void (await next.stop());
-      // The runtime starts again with the new address: open pages drop for a moment and come back.
-      if (next.address !== was) await mf.setOptions(convertV4MiniflareOptions(optionsFor(next.address).runtime));
-      if (!(await untilItAnswers(next.address, startId))) {
-        await next.stop();
-        console.log((await unshare(notAnswering())).join("\n"));
-        return;
-      }
-      tunnel = next;
-      console.log(next.address !== was ? movedLines(next.address).join("\n") : "\nIt's back, at the same address.\n");
-    } catch (err) {
-      console.log(`\n${err?.message ?? err} Trying again in half a minute.`);
-      setTimeout(() => void tunnelStopped(), 30_000).unref();
-    }
-  };
-  const openTunnel = () =>
-    startTunnel({ exe, port: settings.port, token: ownAddress ? settings.tunnelToken : null, address: ownAddress, pidFile, configFile: join(dataDir, "tunnel.yml"), onExit: () => void tunnelStopped() });
-  if (internet) {
-    // Why it can't be shared goes to the window, and the table starts all the same, for this computer.
-    notShared = shareProblem(settings);
-    if (!notShared) {
-      console.log("\nOpening a way in from the internet…");
-      try {
-        tunnel = await openTunnel();
-      } catch (err) {
-        notShared = err?.message ?? String(err);
-      }
-    }
+  let mf = null;
+  let stopping = false;
+  // Why it can't be shared goes to the window, and the table starts all the same, for this computer.
+  let notShared = internet ? shareProblem(settings) : null;
+  const share =
+    internet && !notShared
+      ? sharer({
+          open: (onExit) => startTunnel({ exe, port: settings.port, token: ownAddress ? settings.tunnelToken : null, address: ownAddress, pidFile, configFile: join(dataDir, "tunnel.yml"), onExit }),
+          answers: (address) => untilItAnswers(address, startId),
+          tell: (address) => mf.setOptions(convertV4MiniflareOptions(optionsFor(address).runtime)),
+          say: (lines) => console.log(lines.join("\n")),
+          notAnswering: ownAddress
+            ? `Your address didn't answer as this table. Look at the tunnel's address in Cloudflare, and that it sends visitors to http://localhost:${settings.port}.`
+            : "The link didn't answer as this table.",
+        })
+      : null;
+  let opened = null;
+  if (share) {
+    console.log("\nOpening a way in from the internet…");
+    opened = await share.open();
+    if (opened.why) notShared = opened.why;
   }
 
-  const { runtime, crons, home, dungeonPort } = optionsFor(tunnel?.address ?? null);
-
-  // Said by port, and whose, before the runtime finds out in its own words.
-  if (await taken(settings.port, runtime.host)) {
-    throw new Error(`Port ${settings.port} is taken, perhaps by a Tabletop that's already running. Close that one, or start this one on another port: --port ${settings.port + 10}`);
-  }
-  if (dungeonPort && (await taken(dungeonPort, runtime.host))) {
-    throw new Error(`Port ${dungeonPort} is taken, and Dungeon would be there. Close what has it, or give Dungeon another: --dungeon-port ${dungeonPort + 10}`);
-  }
-
-  listenOnlyHere();
-  mf = new Miniflare(convertV4MiniflareOptions(runtime));
+  // The app is started knowing the address the tunnel has, if it has one.
+  const { runtime, crons, home, dungeonPort } = opened?.address ? optionsFor(opened.address) : first;
   let url;
   try {
+    listenOnlyHere();
+    mf = new Miniflare(convertV4MiniflareOptions(runtime));
     url = await mf.ready;
     // Dungeon's own way in is a second door, opened with the first: asked for here, so a fault there shows now.
     if (dungeonPort) await mf.unsafeGetDirectURL(runtime.workers[1].name);
   } catch (err) {
-    await tunnel?.stop().catch(() => undefined);
-    await mf.dispose().catch(() => undefined);
+    // Whatever stops the table starting, the way in from the internet isn't left open behind it.
+    await share?.stop();
+    await mf?.dispose().catch(() => undefined);
     if (/EADDRINUSE|address already in use|in use/i.test(String(err?.message ?? err))) {
       throw new Error(`Port ${settings.port}${dungeonPort ? ` or ${dungeonPort}` : ""} is taken, perhaps by a Tabletop that's already running. Close that one, or start this one on another port: --port ${settings.port + 10}`);
     }
@@ -315,12 +273,11 @@ async function main() {
   }
 
   // The link is shown only once the public address has answered as this very copy.
-  if (internet && !notShared && (diedEarly || !tunnel)) await unshare("The tunnel stopped as soon as it started.");
-  if (tunnel && !(await untilItAnswers(tunnel.address, startId))) {
-    const dead = tunnel;
-    tunnel = null;
-    await dead.stop().catch(() => undefined);
-    await unshare(notAnswering());
+  let link = null;
+  if (share && !notShared) {
+    const confirmed = await share.confirm();
+    if (confirmed.address) link = confirmed.address;
+    else notShared = confirmed.why;
   }
 
   const address = `http://localhost:${url.port}`;
@@ -336,7 +293,7 @@ async function main() {
           ? ["", `  On other devices on your home network${others.length > 1 ? ", the first of these that works" : ""}:`, ...others.map((a) => `            ${a}`), "  (Your firewall may ask about \"workerd\", the program that runs it: allow it, or they can't connect. Voice chat only works on this computer: browsers want HTTPS for microphones.)"]
           : ["", "  It's shared with your home network, but this computer has no home-network address just now."]
         : []),
-      ...(internet ? (tunnel ? sharedLines({ address: tunnel.address, own: !!ownAddress }) : notSharedLines(notShared)) : []),
+      ...(internet ? (link ? sharedLines({ address: link, own: !!ownAddress }) : notSharedLines(notShared)) : []),
       `  Data:     ${dataDir}`,
       `  Guide:    ${address}/guide#own-computer`,
       "",
@@ -375,7 +332,7 @@ async function main() {
     console.log("\nStopping…");
     for (const t of timers) clearTimeout(t);
     // The way in from the internet goes first, then the table.
-    await tunnel?.stop().catch(() => undefined);
+    await share?.stop();
     await mf.dispose().catch(() => undefined);
     process.exit(code);
   };

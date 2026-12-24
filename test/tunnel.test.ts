@@ -9,6 +9,10 @@ interface Tunnel {
   pid: number;
   stop(): Promise<void>;
 }
+interface Shared {
+  address?: string;
+  why?: string;
+}
 interface TunnelModule {
   CLOUDFLARED: { version: string; windows: { file: string; sha256: string }; linux: { file: string; sha256: string } };
   TUNNEL_CONFIG: string;
@@ -18,6 +22,15 @@ interface TunnelModule {
   startTunnel(o: { exe: string; port: number; token?: string | null; address?: string | null; wait?: number; onExit?: () => void; pidFile?: string | null; configFile?: string | null; env?: Record<string, string | undefined> }): Promise<Tunnel>;
   stopLeftover(pidFile: string, exe: string): Promise<boolean>;
   untilItAnswers(address: string, startId: string, o?: { tries?: number; every?: number; ask?: (url: string, init?: unknown) => Promise<Response> }): Promise<boolean>;
+  sharer(o: {
+    open(onExit: () => void): Promise<{ address: string; stop(): Promise<void> }>;
+    answers(address: string): Promise<boolean>;
+    tell(address: string | null): Promise<void>;
+    say(lines: string[]): void;
+    notAnswering: string;
+    sleep?(ms: number): Promise<void>;
+    now?(): number;
+  }): { open(): Promise<Shared>; confirm(): Promise<Shared>; stop(): Promise<void>; address(): string | null };
   sharedLines(o: { address: string; own: boolean }): string[];
   notSharedLines(why: string): string[];
   movedLines(address: string): string[];
@@ -144,7 +157,7 @@ describe("starting and stopping it (a stand-in program, not cloudflared)", () =>
     await expect(start("refused")).rejects.toThrow("Cloudflare isn't giving this computer a new link just now: it has been asked for too many in a short time. Wait an hour or so and start Tabletop again.");
   });
 
-  it("gives up when no address comes, and leaves nothing running", async () => {
+  it("gives up when no address comes, and keeps no note of the one it started", async () => {
     const dir = folder();
     const pidFile = path.join(dir, "tunnel.json");
     await expect(start("silent", { wait: 500, pidFile })).rejects.toThrow("The tunnel didn't give an address in time.");
@@ -202,6 +215,19 @@ describe("starting and stopping it (a stand-in program, not cloudflared)", () =>
 });
 
 describe("asking the public address who it is", () => {
+  it("doesn't wait for ever on an address that takes the request and never answers", async () => {
+    let signal: AbortSignal | undefined;
+    await tunnel.untilItAnswers("https://x.trycloudflare.com", "s1", {
+      tries: 1,
+      every: 1,
+      ask: async (_u: string, init?: unknown) => {
+        signal = (init as { signal?: AbortSignal }).signal;
+        return Response.json({ start: "s1" });
+      },
+    });
+    expect(signal).toBeInstanceOf(AbortSignal);
+  });
+
   it("is satisfied only by this running copy", async () => {
     const answers = [
       () => {
@@ -267,5 +293,212 @@ describe("what the window says", () => {
 
   it("when a made address changes while it runs", () => {
     expect(tunnel.movedLines("https://new-words-here.trycloudflare.com")).toEqual(["", "*** The link for players has CHANGED. The old one no longer works. The new one:", "            https://new-words-here.trycloudflare.com", ""]);
+  });
+});
+
+describe("keeping a table shared while it runs (no program at all: the tunnel is a stand-in object)", () => {
+  interface Fake {
+    address: string;
+    stopped: boolean;
+    alive: boolean;
+    /** It stops by itself, as cloudflared does when its connection is lost for good. */
+    die(): void;
+    stop(): Promise<void>;
+  }
+  /** A launcher's worth of stand-ins: what each start of the tunnel does, and what was told and said. */
+  function world(starts: (string | { fail: string })[], o: { answers?: (address: string, w: { tunnels: Fake[] }) => boolean | Promise<boolean>; tell?: (address: string | null) => void } = {}) {
+    const tunnels: Fake[] = [];
+    const told: (string | null)[] = [];
+    const said: string[] = [];
+    let clock = 0;
+    const w = { tunnels };
+    const share = tunnel.sharer({
+      open: async (onExit) => {
+        const next = starts.shift() ?? "https://more-words-here.trycloudflare.com";
+        if (typeof next !== "string") throw new Error(next.fail);
+        const t: Fake = {
+          address: next,
+          stopped: false,
+          alive: true,
+          die() {
+            if (!t.alive) return;
+            t.alive = false;
+            onExit();
+          },
+          async stop() {
+            t.stopped = true;
+            t.alive = false;
+          },
+        };
+        tunnels.push(t);
+        return t;
+      },
+      answers: async (address) => (o.answers ? o.answers(address, w) : true),
+      tell: async (address) => {
+        o.tell?.(address);
+        told.push(address);
+      },
+      say: (lines) => void said.push(...lines),
+      notAnswering: "The link didn't answer as this table.",
+      sleep: async (ms) => void (clock += ms),
+      now: () => clock,
+    });
+    const settle = () => new Promise((r) => setTimeout(r, 20));
+    return { share, tunnels, told, said, settle, alive: () => tunnels.filter((t) => t.alive).length };
+  }
+  const A = "https://first-words-here.trycloudflare.com";
+  const B = "https://second-words-here.trycloudflare.com";
+
+  it("opens the tunnel, and counts it shared only once its address has answered", async () => {
+    const w = world([A]);
+    expect(await w.share.open()).toEqual({ address: A });
+    expect(await w.share.confirm()).toEqual({ address: A });
+    expect(w.share.address()).toBe(A);
+    await w.share.stop();
+    expect(w.tunnels[0].stopped).toBe(true);
+    expect(w.share.address()).toBeNull();
+  });
+
+  it("says why when the tunnel can't be opened, and nothing is running", async () => {
+    const w = world([{ fail: "The tunnel didn't start: no such host" }]);
+    expect(await w.share.open()).toEqual({ why: "The tunnel didn't start: no such host" });
+    expect(await w.share.confirm()).toEqual({ why: "The tunnel didn't start: no such host" });
+    expect(w.alive()).toBe(0);
+    expect(w.told).toEqual([]);
+  });
+
+  it("takes the address back from the app when it doesn't lead here, and stops that tunnel", async () => {
+    const w = world([A], { answers: () => false });
+    await w.share.open();
+    expect(await w.share.confirm()).toEqual({ why: "The link didn't answer as this table." });
+    expect(w.tunnels[0].stopped).toBe(true);
+    expect(w.told).toEqual([null]);
+    expect(w.share.address()).toBeNull();
+  });
+
+  it("doesn't fall over when the tunnel stops while its address is being asked", async () => {
+    // The check can take half a minute, and cloudflared can give up in that time.
+    const w = world([A], {
+      answers: (_a, { tunnels }) => {
+        tunnels[0].die();
+        return false;
+      },
+    });
+    await w.share.open();
+    expect(await w.share.confirm()).toEqual({ why: "The tunnel stopped as soon as it started." });
+    expect(w.told).toEqual([null]);
+    expect(w.alive()).toBe(0);
+    // And it isn't started again behind the window's back: the window has said it isn't shared.
+    await w.settle();
+    expect(w.tunnels).toHaveLength(1);
+  });
+
+  it("starts it again when it stops mid-session, tells the app the new address, and says the link has changed", async () => {
+    const w = world([A, B]);
+    await w.share.open();
+    await w.share.confirm();
+    w.tunnels[0].die();
+    await w.settle();
+    expect(w.tunnels).toHaveLength(2);
+    expect(w.told).toEqual([B]);
+    expect(w.share.address()).toBe(B);
+    expect(w.said.join("\n")).toContain("The link for players has CHANGED.");
+    expect(w.said.join("\n")).toContain(B);
+  });
+
+  it("says nothing about a change when an address of the GM's own comes back, and doesn't restart the app for it", async () => {
+    const own = "https://table.example.com";
+    const w = world([own, own]);
+    await w.share.open();
+    await w.share.confirm();
+    w.tunnels[0].die();
+    await w.settle();
+    expect(w.told).toEqual([]);
+    expect(w.said.join("\n")).not.toContain("CHANGED");
+    expect(w.said.join("\n")).toContain("It's back, at the same address.");
+    expect(w.share.address()).toBe(own);
+  });
+
+  it("stops a tunnel that was coming back when the launcher stops meanwhile", async () => {
+    let release: (ok: boolean) => void = () => undefined;
+    let calls = 0;
+    const w = world([A, B], { answers: () => (++calls === 1 ? true : new Promise<boolean>((r) => (release = r))) });
+    await w.share.open();
+    await w.share.confirm();
+    w.tunnels[0].die();
+    await w.settle();
+    // The second tunnel is up and its address is being asked: this is when Tabletop is stopped, or updated.
+    expect(w.alive()).toBe(1);
+    await w.share.stop();
+    expect(w.alive()).toBe(0);
+    release(true);
+    await w.settle();
+    expect(w.alive()).toBe(0);
+    expect(w.share.address()).toBeNull();
+  });
+
+  it("never has two tunnels at once, even when telling the app fails", async () => {
+    let fails = 1;
+    const w = world([A, B, "https://third-words-here.trycloudflare.com"], {
+      tell: () => {
+        if (fails-- > 0) throw new Error("the runtime didn't take it");
+      },
+    });
+    await w.share.open();
+    await w.share.confirm();
+    w.tunnels[0].die();
+    await w.settle();
+    expect(w.alive()).toBe(1);
+    expect(w.tunnels[1].stopped).toBe(true);
+    expect(w.share.address()).toBe("https://third-words-here.trycloudflare.com");
+  });
+
+  it("doesn't keep asking Cloudflare when Cloudflare has said it's had too many requests", async () => {
+    const refused = "Cloudflare isn't giving this computer a new link just now: it has been asked for too many in a short time. Wait an hour or so and start Tabletop again.";
+    const w = world([A, { fail: refused }]);
+    await w.share.open();
+    await w.share.confirm();
+    w.tunnels[0].die();
+    await w.settle();
+    expect(w.tunnels).toHaveLength(1);
+    expect(w.told).toEqual([null]);
+    expect(w.said.join("\n")).toContain(`NOT shared over the internet: ${refused}`);
+    expect(w.said.join("\n")).not.toContain("Trying again");
+  });
+
+  it("tries again after another kind of failure, and gives up when it keeps stopping", async () => {
+    const w = world([A, { fail: "The tunnel didn't start: no such host" }, B]);
+    await w.share.open();
+    await w.share.confirm();
+    w.tunnels[0].die();
+    await w.settle();
+    expect(w.said.join("\n")).toContain("The tunnel didn't start: no such host Trying again in half a minute.");
+    expect(w.share.address()).toBe(B);
+
+    // One that dies every time it comes back: five tries in ten minutes, then no more.
+    const dying = world([A]);
+    await dying.share.open();
+    await dying.share.confirm();
+    for (let i = 0; i < 8; i++) {
+      dying.tunnels.at(-1)!.die();
+      await dying.settle();
+    }
+    expect(dying.tunnels).toHaveLength(6);
+    expect(dying.said.join("\n")).toContain("NOT shared over the internet: The tunnel keeps stopping.");
+    expect(dying.told.at(-1)).toBeNull();
+    expect(dying.alive()).toBe(0);
+  });
+
+  it("takes the address back when the one that came back doesn't lead here", async () => {
+    let calls = 0;
+    const w = world([A, B], { answers: () => ++calls === 1 });
+    await w.share.open();
+    await w.share.confirm();
+    w.tunnels[0].die();
+    await w.settle();
+    expect(w.told).toEqual([B, null]);
+    expect(w.tunnels[1].stopped).toBe(true);
+    expect(w.said.join("\n")).toContain("NOT shared over the internet: The link didn't answer as this table.");
+    expect(w.share.address()).toBeNull();
   });
 });

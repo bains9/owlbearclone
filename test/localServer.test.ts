@@ -453,48 +453,51 @@ describe("the launcher's own process", () => {
 });
 
 describe("the launcher, sharing over the internet", () => {
+  // How a table is kept shared (opening, the check, starting again, stopping) is tried by behaviour in
+  // test/tunnel.test.ts. These hold the launcher to using it, in the right order.
   const run = () => fs.readFileSync(new URL("../local-server/run.mjs", import.meta.url), "utf8");
 
-  it("stops the tunnel before the runtime, every way it stops", () => {
+  it("stops the way in before the runtime, every way it stops, and when the table can't start", () => {
     const text = run();
     const stop = text.slice(text.indexOf("const stop = async"), text.indexOf("for (const signal of"));
-    expect(stop).toContain("tunnel");
-    expect(stop.indexOf("tunnel")).toBeLessThan(stop.indexOf("mf.dispose()"));
+    expect(stop).toContain("await share?.stop();");
+    expect(stop.indexOf("await share?.stop();")).toBeLessThan(stop.indexOf("mf.dispose()"));
     // The update goes out through stop(), so it takes the tunnel with it; and every signal a window sends ends there.
     expect(text).toContain("await stop(READY)");
     expect(text).toContain('for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"]) process.on(signal, () => void stop());');
+    // A runtime that won't start doesn't leave the tunnel open behind it.
+    const failed = text.slice(text.indexOf("url = await mf.ready;"), text.indexOf("// The link is shown only once"));
+    expect(failed).toContain("await share?.stop();");
   });
 
-  it("looks for a tunnel a killed copy left behind on every start, before anything is shared", () => {
+  it("checks the ports before it touches any tunnel: a second Tabletop started by mistake leaves the first one's alone", () => {
     const text = run();
-    expect(text).toContain("stopLeftover(");
+    const ports = text.indexOf("if (await taken(settings.port");
+    expect(ports).toBeGreaterThan(0);
+    expect(ports).toBeLessThan(text.indexOf("stopLeftover("));
     expect(text.indexOf("stopLeftover(")).toBeLessThan(text.indexOf("startTunnel("));
+    expect(text.indexOf("stopLeftover(")).toBeLessThan(text.indexOf("share.open()"));
     expect(text.indexOf("stopLeftover(")).toBeLessThan(text.indexOf("new Miniflare("));
   });
 
   it("shows the link only once the public address has answered as this copy", () => {
     const text = run();
     const ready = text.indexOf("await mf.ready");
-    const asked = text.indexOf("untilItAnswers(tunnel.address", ready);
+    const asked = text.indexOf("await share.confirm()", ready);
     expect(asked).toBeGreaterThan(ready);
     expect(asked).toBeLessThan(text.indexOf("sharedLines({"));
+    expect(text).toContain("answers: (address) => untilItAnswers(address, startId),");
   });
 
-  it("takes the address back from the app whenever the table turns out not to be shared", () => {
-    // Seen running it with a stand-in tunnel: the link didn't answer, the window said NOT shared, and the app
-    // still gave the dead address to its pages for links, and still answered to that name.
-    const text = run();
-    const unshare = text.slice(text.indexOf("const unshare = async"), text.indexOf("const tunnelStopped"));
-    expect(unshare).toContain("mf.setOptions(convertV4MiniflareOptions(optionsFor(null).runtime))");
-    // Every way of finding it isn't shared, once the runtime is up, goes through it.
-    for (const why of ['unshare("The tunnel keeps stopping.")', "unshare(notAnswering())"]) expect(text, why).toContain(why);
-    expect(text.split("unshare(notAnswering())").length - 1).toBe(2);
+  it("tells the app its public address through the runtime's options, and takes it back the same way", () => {
+    expect(run()).toContain("tell: (address) => mf.setOptions(convertV4MiniflareOptions(optionsFor(address).runtime)),");
   });
 
   it("won't share a table whose settings can't be shared, and says why without stopping", () => {
     const text = run();
     // The reason goes to the window (notSharedLines), never to a thrown error: the table still starts.
-    expect(text).toMatch(/notShared = shareProblem\(settings\)/);
+    expect(text).toContain("let notShared = internet ? shareProblem(settings) : null;");
+    expect(text).toContain("internet && !notShared");
     expect(text).toContain("notSharedLines(notShared)");
   });
 

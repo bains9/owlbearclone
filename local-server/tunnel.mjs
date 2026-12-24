@@ -17,7 +17,7 @@
 // user's own folder unless it's given another, and that it stops when its window closes.
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 /** The one cloudflared an installed copy carries. The sums are Cloudflare's own, from the release's notes. */
@@ -203,7 +203,15 @@ function programOf(pid) {
   }
 }
 
-const samePath = (a, b) => (process.platform === "win32" ? resolve(a).toLowerCase() === resolve(b).toLowerCase() : resolve(a) === resolve(b));
+/** A path as the system itself would name the file: a folder reached through a link is the folder. */
+function real(path) {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+const samePath = (a, b) => (process.platform === "win32" ? real(a).toLowerCase() === real(b).toLowerCase() : real(a) === real(b));
 
 /**
  * Stops a tunnel that a copy killed outright left behind: the one `pidFile` names, if it's
@@ -235,7 +243,8 @@ export async function stopLeftover(pidFile, exe) {
 export async function untilItAnswers(address, startId, { tries = 15, every = 2000, ask = fetch } = {}) {
   for (let i = 0; i < tries; i++) {
     try {
-      const res = await ask(`${address}/api/me`, { redirect: "manual" });
+      // An address that takes the request and never answers mustn't hold the table's start up.
+      const res = await ask(`${address}/api/me`, { redirect: "manual", signal: AbortSignal.timeout(10_000) });
       if (res.status === 200 && (await res.json())?.start === startId) return true;
     } catch {
       // Not there yet, or not this table: asked again.
@@ -243,6 +252,158 @@ export async function untilItAnswers(address, startId, { tries = 15, every = 200
     if (i < tries - 1) await new Promise((r) => setTimeout(r, every));
   }
   return false;
+}
+
+/** What Cloudflare's refusal for asking too often is turned into (whyItStopped): asking again only makes it longer. */
+const TOO_MANY = /^Cloudflare isn't giving this computer a new link just now/;
+
+/**
+ * Keeps a table shared over the internet for as long as its launcher runs. The launcher gives
+ * it four things to do the work with, so that all of this can be tried without a program:
+ *
+ *   open(onExit)     starts the tunnel program (startTunnel); resolves to { address, stop }
+ *   answers(address) whether that address leads to this running copy (untilItAnswers)
+ *   tell(address)    tells the app its public address, or null for none (the runtime's options)
+ *   say(lines)       the window
+ *
+ * open() is called before the runtime starts, because the app is started knowing its address;
+ * confirm() once it's up. The table counts as shared only after confirm() has had an answer.
+ * From then on a tunnel that stops by itself is started again: up to five times in ten
+ * minutes, with the app told when the address is a different one. Whenever it turns out not to
+ * be shared, the app is told it has no public address, and the window says why.
+ *
+ * Whatever tunnel is alive, answered for or not, is the one stop() stops: there is never a
+ * second, and never one this has lost track of.
+ */
+export function sharer({ open, answers, tell, say, notAnswering, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now }) {
+  /** The tunnel that's running, if one is. */
+  let current = null;
+  /** The address the app was last told. */
+  let told = null;
+  /** Shared, as far as anyone has been told: its address has answered, and nothing has gone wrong since. */
+  let live = false;
+  let stopping = false;
+  let restarting = false;
+  let why = null;
+  const again = [];
+
+  const start = async () => {
+    const holder = { tunnel: null };
+    const tunnel = await open(() => exited(holder.tunnel));
+    holder.tunnel = tunnel;
+    current = tunnel;
+    return tunnel;
+  };
+  const drop = async (tunnel) => {
+    if (current === tunnel) current = null;
+    await tunnel.stop().catch(() => undefined);
+  };
+  /** Not shared after all: the app is told, and (unless the caller will) the window. */
+  const unshare = async (reason, quiet = false) => {
+    live = false;
+    why = reason;
+    try {
+      await tell(null);
+      told = null;
+    } catch {
+      // The runtime wouldn't take it: nothing leads here any more either way.
+    }
+    if (!quiet) say(notSharedLines(reason));
+  };
+  function exited(tunnel) {
+    if (current === tunnel) current = null;
+    if (live && !stopping && !restarting) void restart();
+  }
+  async function restart() {
+    restarting = true;
+    const before = told;
+    try {
+      for (;;) {
+        const t = now();
+        while (again.length && t - again[0] > 600_000) again.shift();
+        if (again.length >= 5) return void (await unshare("The tunnel keeps stopping."));
+        again.push(t);
+        say(["", "The way in from the internet has stopped. Starting it again…"]);
+        await sleep(2000);
+        if (stopping) return;
+        let next;
+        try {
+          next = await start();
+        } catch (err) {
+          const message = err?.message ?? String(err);
+          if (TOO_MANY.test(message)) return void (await unshare(message));
+          say(["", `${message} Trying again in half a minute.`]);
+          await sleep(30_000);
+          if (stopping) return;
+          continue;
+        }
+        if (stopping) return void (await drop(next));
+        if (next.address !== told) {
+          try {
+            // The runtime starts again with the new address: open pages drop for a moment and come back.
+            await tell(next.address);
+            told = next.address;
+          } catch {
+            await drop(next);
+            continue;
+          }
+        }
+        const led = await answers(next.address);
+        if (stopping) return void (await drop(next));
+        // It stopped again while its address was being asked: round once more.
+        if (current !== next) continue;
+        if (!led) {
+          await drop(next);
+          return void (await unshare(notAnswering));
+        }
+        say(next.address !== before ? movedLines(next.address) : ["", "It's back, at the same address.", ""]);
+        return;
+      }
+    } finally {
+      restarting = false;
+    }
+  }
+
+  return {
+    /** Before the runtime starts. { address } to start the app with, or { why } it isn't shared. */
+    async open() {
+      try {
+        const tunnel = await start();
+        told = tunnel.address;
+        return { address: tunnel.address };
+      } catch (err) {
+        why = err?.message ?? String(err);
+        return { why };
+      }
+    },
+    /** Once the runtime is up. { address } when the address has answered as this copy, or { why } it isn't shared. */
+    async confirm() {
+      if (why) return { why };
+      const tunnel = current;
+      const early = "The tunnel stopped as soon as it started.";
+      if (!tunnel) {
+        await unshare(early, true);
+        return { why };
+      }
+      const led = await answers(tunnel.address);
+      if (current !== tunnel) await unshare(early, true);
+      else if (!led) {
+        await drop(tunnel);
+        await unshare(notAnswering, true);
+      } else live = true;
+      return live ? { address: tunnel.address } : { why };
+    },
+    /** The address players have, while it's shared; otherwise null. */
+    address: () => (live && current ? current.address : null),
+    /** With the launcher: whatever tunnel is running goes first. */
+    async stop() {
+      stopping = true;
+      live = false;
+      const tunnel = current;
+      current = null;
+      await tunnel?.stop().catch(() => undefined);
+    },
+  };
 }
 
 /** The window's lines for a table shared over the internet. `own`: at an address of the GM's own, which stays. */
