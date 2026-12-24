@@ -1081,6 +1081,12 @@ export function dayLine(c: Calendar): string {
   return `A new day: ${dateText(c, c.today)}. ${c.weatherNotes[String(c.today)] ?? weatherOf(c, c.today).text}`;
 }
 
+/**
+ * The calendar as players are sent it: without the GM's eyes-only events and categories, and
+ * without Fantasy Calendar's own copy of it (kept for the GM's sync), which names the categories
+ * and moons hidden there; nor where it was brought in from.
+ */
 export function forPlayers(c: Calendar): Calendar {
-  return { ...c, events: c.events.filter((e) => !e.gmOnly), categories: c.categories.filter((x) => !x.gmOnly), weatherNotes: c.weatherNotes };
+  const { fcStatic: _static, fcDynamic: _dynamic, fcCategories: _categories, source: _source, ...ours } = c;
+  return { ...ours, events: c.events.filter((e) => !e.gmOnly), categories: c.categories.filter((x) => !x.gmOnly), weatherNotes: c.weatherNotes };
 }
