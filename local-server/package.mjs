@@ -55,7 +55,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..");
 
 /** The local server's own files that go in (beside this script). */
-export const SERVER_FILES = ["run.mjs", "options.mjs", "private.mjs", "settings.mjs", "update.mjs"];
+export const SERVER_FILES = ["run.mjs", "options.mjs", "private.mjs", "settings.mjs", "tunnel.mjs", "update.mjs"];
 
 /** Where Dungeon goes in the folder, beside the app's dist/ (the launcher looks for it there). */
 export const DUNGEON_FOLDER = "dist-dungeon";

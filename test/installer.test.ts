@@ -117,7 +117,7 @@ describe("what the runtime needs", () => {
 
   it("is miniflare here, without the picture library the app never uses, on terms that allow handing it on", () => {
     expect(packager.NOT_NEEDED).toEqual(["sharp"]);
-    expect(packager.SERVER_FILES).toEqual(["run.mjs", "options.mjs", "private.mjs", "settings.mjs", "update.mjs"]);
+    expect(packager.SERVER_FILES).toEqual(["run.mjs", "options.mjs", "private.mjs", "settings.mjs", "tunnel.mjs", "update.mjs"]);
     const nodeModules = new URL("../node_modules", import.meta.url);
     if (!fs.existsSync(new URL("../node_modules/miniflare/package.json", import.meta.url))) return;
     const dir = decodeURIComponent(nodeModules.pathname).replace(/^\/([A-Za-z]:)/, "$1");
