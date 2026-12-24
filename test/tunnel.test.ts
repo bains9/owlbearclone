@@ -139,6 +139,11 @@ describe("starting and stopping it (a stand-in program, not cloudflared)", () =>
     await expect(start("dies")).rejects.toThrow("The tunnel didn't start: failed to request quick Tunnel: dial tcp: no such host");
   });
 
+  it("says it plainly when Cloudflare has had too many requests for links from this computer", async () => {
+    // Met on 2026-12-24: a dozen Quick Tunnels in two hours, and the next was turned down.
+    await expect(start("refused")).rejects.toThrow("Cloudflare isn't giving this computer a new link just now: it has been asked for too many in a short time. Wait an hour or so and start Tabletop again.");
+  });
+
   it("gives up when no address comes, and leaves nothing running", async () => {
     const dir = folder();
     const pidFile = path.join(dir, "tunnel.json");

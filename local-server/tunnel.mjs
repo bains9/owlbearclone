@@ -79,6 +79,10 @@ function bare(line) {
 
 /** Why it gave up, from what it said: its last line that reports a failure. */
 function whyItStopped(output) {
+  // Cloudflare gives a computer only so many new addresses in a while, and then turns the next request down.
+  if (/provisioning failed with status 429|429 Too Many Requests/i.test(output)) {
+    return "Cloudflare isn't giving this computer a new link just now: it has been asked for too many in a short time. Wait an hour or so and start Tabletop again.";
+  }
   const lines = output.split(/\r?\n/).filter((l) => /\b(ERR|FTL)\b|failed/i.test(l));
   const last = lines.length ? bare(lines[lines.length - 1]) : "";
   return last ? `The tunnel didn't start: ${last}` : "The tunnel didn't start.";
