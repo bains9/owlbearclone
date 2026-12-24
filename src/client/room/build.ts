@@ -882,8 +882,9 @@ export class BuildEdit {
 
   private covering(col: number, row: number): StampHit[] {
     const view = new Map<number, { cx: number; cy: number; stamps: Stamp[] }>();
-    for (let cy = chunkOf(row - 2); cy <= chunkOf(row); cy++) {
-      for (let cx = chunkOf(col - 2); cx <= chunkOf(col); cx++) {
+    // As far back as stampsCovering looks: a block of 3 off the grid can start nearly 3 cells before.
+    for (let cy = chunkOf(row - 3); cy <= chunkOf(row); cy++) {
+      for (let cx = chunkOf(col - 3); cx <= chunkOf(col); cx++) {
         const k = ckey(cx, cy);
         const ch = this.work.get(k) ?? this.index.chunks.get(k);
         if (ch) view.set(k, ch);
