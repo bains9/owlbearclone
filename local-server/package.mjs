@@ -54,7 +54,7 @@ import { LINUX_RUNTIME, folderFiles, kept, linuxPieces, selfExtracting, shellTex
 import { DUNGEON_WORKER, portableConfig, portableDungeonConfig } from "./options.mjs";
 import { PRODUCT, stamp } from "./product.mjs";
 import { DATA_FOLDER } from "./settings.mjs";
-import { CLOUDFLARED } from "./tunnel.mjs";
+import { CLOUDFLARED, tunnelDownloads } from "./tunnel.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..");
@@ -763,24 +763,6 @@ export function nameIt(name) {
   PRODUCT.name = name;
   PRODUCT.command = name.toLowerCase();
   PRODUCT.setup = `${name}-Setup`;
-}
-
-/** The licence text of the cloudflared that's carried, as it is at that version in Cloudflare's own repository. */
-const CLOUDFLARED_LICENCE = "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd";
-
-/**
- * Cloudflare's tunnel program for a system, and its licence: where each comes from, what it's
- * kept as in installers/downloads, the checksum it must have, and where the program goes in the
- * folder (`at`: where the launcher looks, tunnel.mjs).
- */
-export function tunnelDownloads(system) {
-  const { version } = CLOUDFLARED;
-  const { file, sha256 } = CLOUDFLARED[system];
-  return {
-    at: `cloudflared/cloudflared${system === "windows" ? ".exe" : ""}`,
-    program: { file: `cloudflared-${version}-${file}`, url: `https://github.com/cloudflare/cloudflared/releases/download/${version}/${file}`, checksum: `sha256-${sha256}` },
-    licence: { file: `cloudflared-${version}-LICENSE`, url: `https://raw.githubusercontent.com/cloudflare/cloudflared/${version}/LICENSE`, checksum: `sha256-${CLOUDFLARED_LICENCE}` },
-  };
 }
 
 /**

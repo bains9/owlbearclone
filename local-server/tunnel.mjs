@@ -27,6 +27,24 @@ export const CLOUDFLARED = {
   linux: { file: "cloudflared-linux-amd64", sha256: "758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2" },
 };
 
+/** The licence text of that cloudflared, as it is at its version in Cloudflare's own repository. */
+const CLOUDFLARED_LICENCE = "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd";
+
+/**
+ * For whoever builds an installer (package.mjs): Cloudflare's tunnel program for a system, and
+ * its licence. Where each comes from, what it's kept as once fetched, the checksum it must
+ * have, and where the program goes in the folder (`at`: where tunnelProgram looks).
+ */
+export function tunnelDownloads(system) {
+  const { version } = CLOUDFLARED;
+  const { file, sha256 } = CLOUDFLARED[system];
+  return {
+    at: `cloudflared/cloudflared${system === "windows" ? ".exe" : ""}`,
+    program: { file: `cloudflared-${version}-${file}`, url: `https://github.com/cloudflare/cloudflared/releases/download/${version}/${file}`, checksum: `sha256-${sha256}` },
+    licence: { file: `cloudflared-${version}-LICENSE`, url: `https://raw.githubusercontent.com/cloudflare/cloudflared/${version}/LICENSE`, checksum: `sha256-${CLOUDFLARED_LICENCE}` },
+  };
+}
+
 /**
  * The configuration cloudflared is started with. Given none, it reads one from the user's own
  * .cloudflared folder if there is one, and a Quick Tunnel then sends visitors by that file's
