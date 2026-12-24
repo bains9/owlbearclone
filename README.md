@@ -268,12 +268,23 @@ The first run asks for a GM password and whether the home network may join; `--s
 `local-server/run.mjs` reads what the app needs from the built app's own description
 (`dist/tabletop/wrangler.json`), so nothing about the app is written down twice.
 
-Only that computer can open it, unless the GM shares it with the home network (the first run's question,
-`--share home-network` for one run, or `"share": "home-network"` in `settings.json`). Other devices then
-use the computer's address, which is also what the GM's copied links use (`HOME_ADDRESS`), over plain HTTP, which a deployed table never allows (`src/worker/plainHttp.ts`). It's only as private as
-that network, and voice chat works only on the computer running it, because browsers keep
-microphones for HTTPS pages. For players somewhere else it needs an HTTPS address in front of it: a
-tunnel, or a certificate of your own.
+Only that computer can open it, unless the GM shares it (the first run's question, `--share` for one run,
+or `"share"` in `settings.json`). There are two ways to share.
+
+With the home network (`"share": "home-network"`), other devices use the computer's address, which is
+also what the GM's copied links use (`HOME_ADDRESS`), over plain HTTP, which a deployed table never
+allows (`src/worker/plainHttp.ts`). It's only as private as that network, and voice chat works only on
+the computer running it, because browsers keep microphones for HTTPS pages.
+
+Over the internet (`"share": "internet"`), the launcher runs Cloudflare's tunnel program, cloudflared,
+beside the app and shows the HTTPS link players open (`local-server/tunnel.mjs`). The app still listens
+to this computer alone. The address is new each time it starts, or the GM's own when they give a
+tunnel's token (`publicAddress` and `tunnelToken` in `settings.json`). It needs a GM password of 12
+characters or more. The installers carry cloudflared; run from a checkout, name one with
+`TABLETOP_CLOUDFLARED`.
+
+A copy on someone's own computer answers only to the addresses its sharing allows
+(`src/worker/reach.ts`): a tunnel or a proxy of your own pointed at its port is refused.
 
 miniflare is made for development rather than heavy use. That's fine for a game group at home, but
 keep backups: copy the data folder with the server stopped, or set up the Google Drive backups.

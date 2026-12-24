@@ -25,12 +25,15 @@ describe("the guide, on a table that runs on its GM's own computer", () => {
     expect(chapters[0].parts.map((p) => p.title)).toEqual([
       "Start it and stop it",
       "Let the people in your house join",
+      "Let players anywhere join",
+      "Keep the same link every time",
       "Dungeon, the map maker",
       "Where your rooms are kept, and keeping a copy",
       "Get a newer version",
       "Change the GM password, the port, or who may join",
     ]);
-    expect(chapters[1].parts.length).toBeGreaterThanOrEqual(10);
+    expect(chapters[1].parts.length).toBeGreaterThanOrEqual(12);
+    for (const title of ["The window says NOT shared over the internet", "A player's link has stopped working"]) expect(chapters[1].parts.map((p) => p.title), title).toContain(title);
     expect(added.map((a) => a.section.id).sort()).toEqual(["backups", "gm-sign-in", "troubleshooting", "voice"]);
     // They sit before Troubleshooting, which stays last, and What's new stays first (tests elsewhere count its entries).
     expect(GUIDE[0].id).toBe("whats-new");
@@ -76,7 +79,7 @@ describe("the guide, on a table that runs on its GM's own computer", () => {
 
   it("points only at parts of the guide that exist", () => {
     const partTitles = new Set(GUIDE.flatMap((s) => s.parts.map((p) => p.title)));
-    const quoted = marked(/"([A-Z][^"]{14,})"/g).filter((q) => !/^(Who can join your table\?|Windows protected your PC|Port 5231 is taken|The update feed isn't signed|Tabletop … is running)/.test(q));
+    const quoted = marked(/"([A-Z][^"]{14,})"/g).filter((q) => !/^(Who can join your table\?|NOT shared over the internet|Windows protected your PC|Port 5231 is taken|The update feed isn't signed|Tabletop … is running)/.test(q));
     expect(quoted.filter((q) => !partTitles.has(q))).toEqual([]);
     expect(quoted).toContain("Let the people in your house join");
   });
@@ -111,6 +114,19 @@ describe("the guide, on a table that runs on its GM's own computer", () => {
     expect(read("local-server/settings.mjs")).toContain("Who can join your table?");
     expect(all).toContain('"Who can join your table?"');
     expect(all).not.toContain("Let your home network in?");
+    // Sharing over the internet: the window's own words, the password's length, and the kind of link it is.
+    const tunnel = read("local-server/tunnel.mjs");
+    expect(tunnel).toContain("NOT shared over the internet: ");
+    expect(all).toContain("NOT shared over the internet");
+    expect(tunnel).toContain("The link for players has CHANGED.");
+    expect(tunnel).toContain(".trycloudflare\\.com");
+    expect(all).toContain("`trycloudflare.com`");
+    expect(read("local-server/settings.mjs")).toContain("export const MIN_PASSWORD_INTERNET = 12;");
+    expect(all).toMatch(/at least 12 characters/);
+    expect(read("local-server/settings.mjs")).toContain("Do you have a web address of your own for it?");
+    expect(all).toContain("a web address of your own");
+    // And nothing says any more that players elsewhere can't join, or that voice can never work for them.
+    expect(all).not.toMatch(/Players outside the house can't join this way\. For that/);
     expect(launcher).toContain("is running on this computer.");
     expect(launcher).toContain("is taken, and Dungeon would be there.");
     expect(all).toContain("is taken, and Dungeon would be there");

@@ -2992,7 +2992,8 @@ export const GUIDE: GuideSection[] = [
           "On the other devices in the house it can't work. Use another app for talking."
         ],
         "notes": [
-          "A browser gives a page the microphone only over HTTPS, or on the computer itself, and a table shared inside a house is plain HTTP."
+          "A browser gives a page the microphone only over HTTPS, or on the computer itself, and a table shared inside a house is plain HTTP.",
+          "A table shared over the internet is HTTPS, so players who joined by that link can use voice chat."
         ]
       }
     ]
@@ -5083,7 +5084,7 @@ export const GUIDE: GuideSection[] = [
     "title": "Tabletop on your own computer",
     "audience": "gm",
     "only": "own-computer",
-    "intro": "This table runs on a computer of your own, not on the internet. This chapter is about what that changes: starting and stopping it, letting the people in your house join, Dungeon, keeping your rooms safe, and updates. The chapter after it is for when something goes wrong.",
+    "intro": "This table runs on a computer of your own, not on the internet. This chapter is about what that changes: starting and stopping it, letting the people in your house join, letting players anywhere join, Dungeon, keeping your rooms safe, and updates. The chapter after it is for when something goes wrong.",
     "parts": [
       {
         "title": "Start it and stop it",
@@ -5111,7 +5112,45 @@ export const GUIDE: GuideSection[] = [
           "Invite links you copy on this computer with **Copy invite link** use that second address, so they open on the players' devices.",
           "Inside your house it's plain HTTP: only as private as your network is. Nobody outside your network can reach the table.",
           "Voice chat works only on the computer running Tabletop. A browser gives a page the microphone only over HTTPS, or on the computer itself.",
-          "Players outside the house can't join this way. For that the table has to be on the internet, with HTTPS."
+          "Players outside the house can't join this way: see \"Let players anywhere join\"."
+        ]
+      },
+      {
+        "title": "Let players anywhere join",
+        "steps": [
+          "Start Tabletop with `--setup`. On Windows, open its folder and run `Tabletop.cmd --setup`. On Linux, run `tabletop --setup`.",
+          "Choose the GM password. For this it has to be at least 12 characters, because anyone who has the link can try to guess it.",
+          "At \"Who can join your table?\", type `3` and press Enter.",
+          "It asks whether you have a web address of your own for it. Press Enter for no.",
+          "The window now shows a link that starts with `https://` and ends with `trycloudflare.com`. Send it to your players, or copy a room's link with **Copy invite link**."
+        ],
+        "notes": [
+          "The link works while the window is open. Closing the window closes the way in.",
+          "The link is new every time you start Tabletop. Send your players the new one each session.",
+          "A player's browser remembers who they are for one address. At a new link every player joins as a new person: they type their name again, and their tokens and characters aren't theirs until you hand them back.",
+          "So this link suits a one-night game, or trying it out. For a campaign, see \"Keep the same link every time\".",
+          "The link is made by Cloudflare, a company that carries web traffic. They offer this kind of link free for testing and don't promise it stays up. Tabletop carries their program, cloudflared, and runs it while the window is open.",
+          "Players on the link can use voice chat: the link is HTTPS.",
+          "Anyone who has the link can reach your sign-in page, and any room they know the link of. Your GM password keeps the rest.",
+          "Dungeon and **From Dungeon** work only on the computer running Tabletop.",
+          "People in your house use the same link. A table is shared one way at a time: with the house, or over the internet."
+        ]
+      },
+      {
+        "title": "Keep the same link every time",
+        "steps": [
+          "You need a domain name that's on Cloudflare, and a tunnel made in your Cloudflare account that sends your address to `http://localhost:5230`. Cloudflare's own guide to tunnels says how.",
+          "Copy the tunnel's token from Cloudflare's page for it. It's one long run of letters and numbers.",
+          "Start Tabletop with `--setup`, choose the GM password, and type `3` at \"Who can join your table?\".",
+          "When it asks whether you have a web address of your own, type `y` and press Enter.",
+          "Type your address, like `https://table.example.com`, then paste the token.",
+          "The window shows your address once the address has answered. It's the same every time you start Tabletop."
+        ],
+        "notes": [
+          "With an address that stays, players keep who they are from one session to the next, and old invite links keep working.",
+          "Tabletop keeps the token in `settings.json`, beside the GM password, in the folder your rooms are in. Anyone who can read that file can run your tunnel.",
+          "If you use another port, the tunnel has to send your address to that port.",
+          "To go back to a link made each time, start it with `--setup` again and press Enter at the question about an address of your own."
         ]
       },
       {
@@ -5218,21 +5257,49 @@ export const GUIDE: GuideSection[] = [
       {
         "title": "An invite link starts with localhost",
         "steps": [
-          "That link opens on this computer only. Share the table with your home network: see \"Let the people in your house join\".",
-          "Copy the link again with **Copy invite link**. It now starts with this computer's address on your network."
+          "That link opens on this computer only. Share the table with your home network, or over the internet: see \"Let the people in your house join\" and \"Let players anywhere join\".",
+          "Copy the link again with **Copy invite link**. It now starts with the address other devices use."
         ],
         "notes": [
           "While the table isn't shared, **Room settings** says so under **Invite link**."
         ]
       },
       {
+        "title": "The window says NOT shared over the internet",
+        "steps": [
+          "The table is running, for this computer only. The line after \"NOT shared over the internet\" says why.",
+          "If it says the GM password is too short: start Tabletop with `--setup` and choose one of at least 12 characters.",
+          "If it says the tunnel didn't start, or didn't give an address in time: check this computer is online, close the window, and start Tabletop again.",
+          "If it says the link didn't answer as this table: close the window and start Tabletop again. A new link is made.",
+          "If it says your address didn't answer as this table: in Cloudflare, check the tunnel's address is the one you typed, and that it sends visitors to `http://localhost:5230`, or to your port if you changed it.",
+          "If it says the tunnel program isn't in this copy: run the newest installer. It keeps your rooms."
+        ],
+        "notes": [
+          "If the tunnel stops while you play, Tabletop starts it again by itself, a few times. If it can't, the window says the tunnel keeps stopping: start Tabletop again.",
+          "A network that blocks Cloudflare's tunnels, as some offices and schools do, can't be shared from."
+        ]
+      },
+      {
+        "title": "A player's link has stopped working",
+        "steps": [
+          "Check Tabletop's window is still open. The link only works while it is.",
+          "Look in the window for a line saying the link has changed. If the tunnel had to start again, the link is a new one: send it to your players.",
+          "If you started Tabletop again since you sent the link, the link is new. Copy it from the window, or copy the room's link again with **Copy invite link**."
+        ],
+        "notes": [
+          "A player who opens the new link joins as a new person. See \"Let players anywhere join\".",
+          "With an address of your own the link never changes: see \"Keep the same link every time\"."
+        ]
+      },
+      {
         "title": "Voice chat doesn't work on a player's device",
         "steps": [
-          "It can't here: their browser won't give the microphone to a page on plain HTTP.",
+          "On a device that joined by your home-network address it can't: their browser won't give the microphone to a page on plain HTTP.",
           "Use voice chat on the computer running Tabletop, or another app for talking."
         ],
         "notes": [
-          "On the computer running Tabletop it works as usual: click **Join voice**."
+          "On the computer running Tabletop it works as usual: click **Join voice**.",
+          "Players who joined by a link over the internet can use voice chat: that link is HTTPS. See \"Let players anywhere join\"."
         ]
       },
       {
