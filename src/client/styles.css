@@ -1722,6 +1722,10 @@ button:disabled {
 .spin {
   animation: spin 1s linear infinite;
 }
+/* "Making the season…" is on every board, hidden until it's wanted: its spinner only turns while it shows. */
+.board-season-note:not(.shown) .spin {
+  animation: none;
+}
 @keyframes spin {
   to {
     transform: rotate(360deg);

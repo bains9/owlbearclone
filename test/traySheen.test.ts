@@ -60,3 +60,12 @@ describe("the dice tray's sheen", () => {
     expect(tsx).toMatch(/class=\{cx\("die-btn", "die-pick", Boolean\(pool\[d\]\) && "picked"\)\}[\s\S]{0,400}<span class="die-sheen" aria-hidden="true">\s*<i \/>\s*<\/span>\s*d\{d\}/);
   });
 });
+
+describe("the season note's spinner", () => {
+  // "Making the season…" sits on every board, hidden until a season is being made; its spinner
+  // turned all the while (the only other animation on an idle page, 23 December 2026).
+  it("only turns while the note shows", () => {
+    expect(rules(".board-season-note:not(.shown) .spin").join("\n")).toContain("animation: none;");
+    expect(rules(".spin").join("\n")).toContain("animation: spin 1s linear infinite;");
+  });
+});
