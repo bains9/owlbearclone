@@ -212,6 +212,10 @@ export function ChatPanel() {
               title={`Pick a d${d} to roll`}
               aria-label={pool[d] ? `d${d}, ${pool[d]} picked` : undefined}
             >
+              {/* The sheen that crosses a painted die now and then: a strip that slides (styles.css .die-sheen). */}
+              <span class="die-sheen" aria-hidden="true">
+                <i />
+              </span>
               d{d}
               {pool[d] ? <span class="die-count">{pool[d]}</span> : null}
             </button>

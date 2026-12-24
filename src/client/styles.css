@@ -2498,8 +2498,50 @@ button:disabled {
 .dice-painted .die:hover::before {
   animation: dice-sheen-again 1.8s ease-out infinite;
 }
+/* The tray's sheen comes round now and then for as long as the tray shows: all session, for most
+   people. Shifting a background (as a die's first sheen does, above) draws the die again on every
+   frame of it, and this one never ends: a tablet spent most of what it had on it. So on the tray
+   the sheen is a strip of its own (.die-sheen, ChatPanel.tsx) that slides under the same rounded
+   edge, which the browser moves without drawing anything again. The same band, the same 6 seconds. */
 .dice-painted .die-pick::before {
-  animation: dice-sheen 6s ease-in-out infinite;
+  content: none;
+}
+.die-sheen {
+  display: none;
+}
+.dice-painted .die-pick .die-sheen {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+}
+.dice-painted .die-pick .die-sheen > i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 300%;
+  background: var(--d-sheen) no-repeat;
+  background-size: 100% 100%;
+  transform: translateX(calc(-200% / 3));
+  animation: dice-sheen-slide 6s ease-in-out infinite;
+}
+@keyframes dice-sheen-slide {
+  0% {
+    transform: translateX(calc(-200% / 3));
+  }
+  35%,
+  100% {
+    transform: translateX(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dice-painted .die-pick .die-sheen > i {
+    animation: none;
+  }
 }
 @keyframes dice-sheen {
   0% {
