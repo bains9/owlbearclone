@@ -240,7 +240,11 @@ async function main() {
     const t = setTimeout(async () => {
       timers.delete(t);
       try {
-        await mf.dispatchFetch(`http://localhost/cdn-cgi/handler/scheduled?cron=${encodeURIComponent(cron)}`);
+        // The runtime's own address for it (miniflare's; test/localNightly.test.ts holds the two together). Any
+        // other address is answered by the app's own pages, with the job not run: so the answer is looked at.
+        const answer = await mf.dispatchFetch(`http://localhost/cdn-cgi/local/scheduled?cron=${encodeURIComponent(cron)}`);
+        if (!answer.ok) throw new Error(`the runtime answered ${answer.status}`);
+        if ((answer.headers.get("Content-Type") ?? "").includes("text/html")) throw new Error("the runtime didn't take it (the app's own page answered)");
       } catch (err) {
         console.error(`The nightly job didn't run: ${err?.message ?? err}`);
       }
