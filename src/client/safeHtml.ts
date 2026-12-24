@@ -2,7 +2,8 @@
 // nothing in a note, or in a handout from the server, can run on anyone's page or reach anywhere.
 // Tags off the list are unwrapped (their words kept), dangerous ones dropped with what's in them;
 // links go only to the web, to a heading, or (for the GM) to another note; pictures only from the
-// GM's vault or a room's own files. For players, links to the GM's notes are left as their words.
+// GM's vault or a room's own files. For players, links to the GM's notes are left as their words,
+// and the GM's own callouts and a note's properties are left out, wherever they sit in what's shown.
 
 const KEEP: Record<string, readonly string[]> = {
   p: ["class"],
@@ -77,6 +78,9 @@ function cleanInto(from: Node, into: Node, doc: Document, players: boolean): voi
     const el = child as Element;
     const tag = el.tagName.toLowerCase();
     if (DROP.has(tag)) continue;
+    // The GM's own callouts ([!secret], [!gm]) and a note's properties are never a player's to read:
+    // gone with everything in them, whichever way the HTML came (a whole note, a highlighted part).
+    if (players && (el.hasAttribute("data-secret") || el.classList.contains("note-props"))) continue;
     const allowed = KEEP[tag];
     // A link to the GM's notes is only words for players.
     if (!allowed || (players && tag === "a" && el.hasAttribute("data-note"))) {
@@ -112,7 +116,7 @@ function cleanInto(from: Node, into: Node, doc: Document, players: boolean): voi
   }
 }
 
-/** HTML with only plain formatting left; for players (a handout), links to the GM's notes are only words. */
+/** HTML with only plain formatting left; for players (a handout), links to the GM's notes are only words, and the GM's own callouts and properties are gone. */
 export function safeHtml(html: string, opts: { players?: boolean } = {}): string {
   const src = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
   const doc = document.implementation.createHTMLDocument("");
