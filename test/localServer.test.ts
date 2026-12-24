@@ -452,6 +452,63 @@ describe("the launcher's own process", () => {
   });
 });
 
+describe("the launcher, sharing over the internet", () => {
+  const run = () => fs.readFileSync(new URL("../local-server/run.mjs", import.meta.url), "utf8");
+
+  it("stops the tunnel before the runtime, every way it stops", () => {
+    const text = run();
+    const stop = text.slice(text.indexOf("const stop = async"), text.indexOf("for (const signal of"));
+    expect(stop).toContain("tunnel");
+    expect(stop.indexOf("tunnel")).toBeLessThan(stop.indexOf("mf.dispose()"));
+    // The update goes out through stop(), so it takes the tunnel with it; and every signal a window sends ends there.
+    expect(text).toContain("await stop(READY)");
+    expect(text).toContain('for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"]) process.on(signal, () => void stop());');
+  });
+
+  it("looks for a tunnel a killed copy left behind on every start, before anything is shared", () => {
+    const text = run();
+    expect(text).toContain("stopLeftover(");
+    expect(text.indexOf("stopLeftover(")).toBeLessThan(text.indexOf("startTunnel("));
+    expect(text.indexOf("stopLeftover(")).toBeLessThan(text.indexOf("new Miniflare("));
+  });
+
+  it("shows the link only once the public address has answered as this copy", () => {
+    const text = run();
+    const ready = text.indexOf("await mf.ready");
+    const asked = text.indexOf("untilItAnswers(tunnel.address", ready);
+    expect(asked).toBeGreaterThan(ready);
+    expect(asked).toBeLessThan(text.indexOf("sharedLines({"));
+  });
+
+  it("takes the address back from the app whenever the table turns out not to be shared", () => {
+    // Seen running it with a stand-in tunnel: the link didn't answer, the window said NOT shared, and the app
+    // still gave the dead address to its pages for links, and still answered to that name.
+    const text = run();
+    const unshare = text.slice(text.indexOf("const unshare = async"), text.indexOf("const tunnelStopped"));
+    expect(unshare).toContain("mf.setOptions(convertV4MiniflareOptions(optionsFor(null).runtime))");
+    // Every way of finding it isn't shared, once the runtime is up, goes through it.
+    for (const why of ['unshare("The tunnel keeps stopping.")', "unshare(notAnswering())"]) expect(text, why).toContain(why);
+    expect(text.split("unshare(notAnswering())").length - 1).toBe(2);
+  });
+
+  it("won't share a table whose settings can't be shared, and says why without stopping", () => {
+    const text = run();
+    // The reason goes to the window (notSharedLines), never to a thrown error: the table still starts.
+    expect(text).toMatch(/notShared = shareProblem\(settings\)/);
+    expect(text).toContain("notSharedLines(notShared)");
+  });
+
+  it("says all three ways to share in its help, and its help is as long as it says", () => {
+    const lines = run().split(/\r?\n/);
+    const count = Number(/const HELP_LINES = (\d+);/.exec(lines.join("\n"))![1]);
+    expect(lines.slice(0, count).every((l) => l.startsWith("//"))).toBe(true);
+    expect(lines[count].startsWith("//")).toBe(false);
+    const help = lines.slice(0, count).join("\n");
+    expect(help).toContain("--share home-network");
+    expect(help).toContain("--share internet");
+  });
+});
+
 describe("the first run's question about who can join", () => {
   it("takes 1, 2 or 3, keeps what it was on Enter, and asks again for anything else", () => {
     expect(settingsOf.shareChoice("1", "internet")).toBe("this-computer");
