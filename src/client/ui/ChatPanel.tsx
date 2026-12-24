@@ -15,6 +15,13 @@ import { dieShape, rollLook, rollWords, totalOutline } from "./diceLook";
 
 const DICE = [4, 6, 8, 10, 12, 20, 100];
 
+/**
+ * The dice tray's Hidden box (To GM, for players), as it was left in each room, for as long as
+ * the page is open. The panel is taken down whenever another opens (or it's closed to see the
+ * map): the box used to come back unticked, and the next roll went to everyone.
+ */
+const traySecret = new Map<string, boolean>();
+
 export function ChatPanel() {
   const room = useRoom();
   const messages = useRoomState((s) => s.messages);
@@ -29,7 +36,11 @@ export function ChatPanel() {
   }, [gm, room]);
   const myDice = gm ? (gmDice ?? GM_DICE) : rollingSet("player", false, played?.dice);
   const [text, setText] = useState("");
-  const [secret, setSecret] = useState(false);
+  const [secret, tickSecret] = useState(() => traySecret.get(room.roomId) ?? false);
+  const setSecret = (on: boolean) => {
+    traySecret.set(room.roomId, on);
+    tickSecret(on);
+  };
   const [modifier, setModifier] = useState("");
   /** The dice picked to roll together. */
   const [pool, setPool] = useState<Pool>({});
