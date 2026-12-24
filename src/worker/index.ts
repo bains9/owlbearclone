@@ -23,6 +23,8 @@ import { vaultRoute } from "./vaultRoutes";
 import { dungeonHop } from "./dungeon";
 import { finishGoogleSignIn, googleConfigured, startGoogleSignIn } from "./google";
 import { isThisComputer, plainHttpOk } from "./plainHttp";
+import { notSharedHere, reachOf } from "./reach";
+import type { Reach } from "./reach";
 import { fileKey, smallFileKey } from "./room";
 import { SMALL_MAX_BYTES, SMALL_SIDE, smallMime } from "../shared/mapSmall";
 import { SIZE_BYTES, imageSize } from "../shared/imageSize";
@@ -123,6 +125,14 @@ export default {
 
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
+    // A table on its GM's own computer answers only where its sharing says (reach.ts).
+    let reach: Reach | null = null;
+    if (env.LOCAL_SERVER) {
+      reach = reachOf(url, request.headers.get("Host"), env);
+      if (!reach) return notSharedHere();
+      // Only the launcher's tunnel can deliver the public name, and its visitors are on HTTPS.
+      if (reach === "public") url.protocol = "https:";
+    }
     // Plain HTTP only on this computer, or on a home network that a table run at home has let in (plainHttp.ts).
     if (url.protocol === "http:" && !plainHttpOk(url, env.PLAIN_HTTP)) {
       url.protocol = "https:";
@@ -130,7 +140,7 @@ export default {
     }
     if (!url.pathname.startsWith("/api/")) return staticFile(request, env.ASSETS, { dungeon: dungeonFor(env, url) });
     try {
-      return await route(request, env, url);
+      return await route(request, env, url, reach);
     } catch (err) {
       console.error(JSON.stringify({ message: "request failed", path: url.pathname, error: String(err) }));
       return fail(500, "Something went wrong on the server.");
@@ -167,7 +177,7 @@ async function followEverywhere(env: Env, sheetId: string): Promise<void> {
   );
 }
 
-async function route(request: Request, env: Env, url: URL): Promise<Response> {
+async function route(request: Request, env: Env, url: URL, _reach: Reach | null): Promise<Response> {
   const { pathname } = url;
   const method = request.method;
   // The cookie is Secure everywhere except where plain HTTP is allowed at all (plainHttp.ts).
