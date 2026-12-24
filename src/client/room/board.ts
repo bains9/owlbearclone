@@ -110,6 +110,8 @@ import { decodeSidecar, type SeasonSidecar } from "../dd/sidecar";
 import { castBounds, castVolume, tokenLookBounds, tokenLookVolume, zoneBounds, zoneVolume, type Effect3d } from "./view3dEffects";
 import { mapCliffs, type Cliff3d } from "./view3dCliffs";
 import { textureTile } from "./dungeonTextures";
+import { lazyHit } from "./lazyHit";
+import type { LazyHit } from "./lazyHit";
 import { NO_MAP_LOAD, sameMapLoad } from "./mapLoading";
 import type { MapLoad } from "./mapLoading";
 import { SeasonBaker, outdoorKey } from "./seasons";
@@ -457,6 +459,8 @@ export class Board implements BoardApi {
   private sightLayer = new Konva.Layer({ listening: false });
   private fogLayer = new Konva.Layer({ listening: false });
   private uiLayer = new Konva.Layer({ listening: false });
+  /** The two layers things are picked from: their hit pictures are drawn when a pick needs them, not every frame (lazyHit.ts). */
+  private hit: LazyHit = lazyHit([this.drawLayer, this.tokenLayer]);
   private sightNode = new Konva.Shape({ listening: false, sceneFunc: (ctx) => this.drawSight(native(ctx)) });
   private monoNode = new Konva.Shape({ listening: false, sceneFunc: (ctx) => this.drawMono(native(ctx)) });
   /** The doors' markers, for the GM to open and shut them with a click (with lighting on). */
@@ -4067,6 +4071,7 @@ export class Board implements BoardApi {
   }
 
   private itemAt(pos: Point, layer?: Konva.Layer): Item | null {
+    this.hit.fresh();
     const shape = layer ? layer.getIntersection(pos) : this.stage.getIntersection(pos);
     let node: Konva.Node | null = shape;
     while (node && !node.getAttr("itemId")) node = node.getParent();
