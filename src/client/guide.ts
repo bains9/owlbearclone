@@ -5102,7 +5102,7 @@ export const GUIDE: GuideSection[] = [
       {
         "title": "Let the people in your house join",
         "steps": [
-          "The first time you start Tabletop it asks \"Let your home network in?\". Type `y` and press Enter.",
+          "The first time you start Tabletop it asks \"Who can join your table?\". Type `2` and press Enter.",
           "To answer again later, start it with `--setup`. On Windows, open its folder and run `Tabletop.cmd --setup`. On Linux, run `tabletop --setup`. It asks you to choose the GM password again, then asks the same question.",
           "The window now shows a second address, like `http://192.168.1.20:5230`. Players on the same Wi-Fi or network open that address, or a room's invite link.",
           "If your computer's firewall asks about \"workerd\", allow it. That's the program that runs the table."

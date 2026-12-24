@@ -76,7 +76,7 @@ describe("the guide, on a table that runs on its GM's own computer", () => {
 
   it("points only at parts of the guide that exist", () => {
     const partTitles = new Set(GUIDE.flatMap((s) => s.parts.map((p) => p.title)));
-    const quoted = marked(/"([A-Z][^"]{14,})"/g).filter((q) => !/^(Let your home network in\?|Windows protected your PC|Port 5231 is taken|The update feed isn't signed|Tabletop … is running)/.test(q));
+    const quoted = marked(/"([A-Z][^"]{14,})"/g).filter((q) => !/^(Who can join your table\?|Windows protected your PC|Port 5231 is taken|The update feed isn't signed|Tabletop … is running)/.test(q));
     expect(quoted.filter((q) => !partTitles.has(q))).toEqual([]);
     expect(quoted).toContain("Let the people in your house join");
   });
@@ -108,8 +108,9 @@ describe("the guide, on a table that runs on its GM's own computer", () => {
 
   it("quotes what the window and the installers really say", () => {
     const launcher = read("local-server/run.mjs");
-    expect(read("local-server/settings.mjs")).toContain("Let your home network in?");
-    expect(all).toContain('"Let your home network in?"');
+    expect(read("local-server/settings.mjs")).toContain("Who can join your table?");
+    expect(all).toContain('"Who can join your table?"');
+    expect(all).not.toContain("Let your home network in?");
     expect(launcher).toContain("is running on this computer.");
     expect(launcher).toContain("is taken, and Dungeon would be there.");
     expect(all).toContain("is taken, and Dungeon would be there");
