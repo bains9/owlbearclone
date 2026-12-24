@@ -135,7 +135,7 @@ async function get(url) {
 }
 
 /** A file from `folder` if it's there and whole; otherwise fetched, checked, and kept there for next time. */
-async function kept(folder, { file, url, checksum }, say) {
+export async function kept(folder, { file, url, checksum }, say) {
   const at = join(folder, file);
   if (existsSync(at)) {
     const bytes = readFileSync(at);

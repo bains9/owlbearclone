@@ -31,6 +31,13 @@ interface Packager {
   optionValue(args: string[], name: string): string | undefined;
   DUNGEON_FOLDER: string;
   FEED_FILE: string;
+  tunnelDownloads(system: "windows" | "linux"): { at: string; program: Download; licence: Download };
+  isLinuxProgram(name: string): boolean;
+}
+interface Download {
+  file: string;
+  url: string;
+  checksum: string;
 }
 interface Product {
   PRODUCT: { name: string; setup: string; about: string };
@@ -126,6 +133,47 @@ describe("what the runtime needs", () => {
     for (const must of ["miniflare", "workerd", "undici", "ws"]) expect(names, must).toContain(must);
     expect(names.some((n) => n === "sharp" || n.startsWith("@img/"))).toBe(false);
     for (const p of all) expect(p.license, p.name).toMatch(/^(MIT|Apache-2\.0|ISC|BSD-[23]-Clause|CC0-1\.0|0BSD|BlueOak-1\.0\.0)$/);
+  });
+});
+
+describe("the tunnel program both installers carry", () => {
+  it("is one fixed version from Cloudflare's own releases, refused unless its checksum is the one written here", () => {
+    expect(packager.tunnelDownloads("windows")).toEqual({
+      at: "cloudflared/cloudflared.exe",
+      program: {
+        file: "cloudflared-2026.12.2-cloudflared-windows-amd64.exe",
+        url: "https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-windows-amd64.exe",
+        checksum: "sha256-6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264",
+      },
+      licence: {
+        file: "cloudflared-2026.12.2-LICENSE",
+        url: "https://raw.githubusercontent.com/cloudflare/cloudflared/2026.12.2/LICENSE",
+        checksum: "sha256-58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
+      },
+    });
+    const linux = packager.tunnelDownloads("linux");
+    expect(linux.at).toBe("cloudflared/cloudflared");
+    expect(linux.program).toEqual({
+      file: "cloudflared-2026.12.2-cloudflared-linux-amd64",
+      url: "https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-linux-amd64",
+      checksum: "sha256-758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2",
+    });
+    expect(linux.licence).toEqual(packager.tunnelDownloads("windows").licence);
+  });
+
+  it("goes where the launcher looks for it, marked as a program on Linux, with its licence beside the others", async () => {
+    const tunnel = (await import(/* @vite-ignore */ "../local-server/" + "tunnel.mjs")) as { tunnelProgram(dir: string, platform: string, env: Record<string, string>): string };
+    for (const [system, platform] of [["windows", "win32"], ["linux", "linux"]] as const) {
+      expect(tunnel.tunnelProgram("/p", platform, {}).replaceAll("\\", "/")).toBe(`/p/${packager.tunnelDownloads(system).at}`);
+    }
+    expect(packager.isLinuxProgram("cloudflared/cloudflared")).toBe(true);
+    const pack = read("package.mjs");
+    // Fetched the way the Linux pieces are: kept from last time only if it's whole, refused if its checksum is wrong.
+    expect(pack).toMatch(/await kept\(downloads, tunnel\.program, console\.log\)/);
+    expect(pack).toMatch(/await kept\(downloads, tunnel\.licence, console\.log\)/);
+    expect(pack).toContain('join(to, "licenses", "cloudflared-LICENSE.txt")');
+    // And both READMEs say it's there, and on what terms.
+    expect(pack.split("Cloudflare's tunnel program, for sharing over the internet").length - 1).toBe(2);
   });
 });
 

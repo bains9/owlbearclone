@@ -20,8 +20,12 @@
 // from outside this checkout and asked a question, so a missing piece shows here and not on
 // someone else's computer.
 //
+// Both carry Cloudflare's tunnel program, cloudflared, for sharing a table over the internet
+// (tunnel.mjs): one fixed version, fetched from Cloudflare's own releases the first time and
+// kept in installers/downloads, and used only if its checksum is the one written in tunnel.mjs.
+//
 // Windows: the folder is zipped and carried inside a small installer program (windows/Setup.cs),
-// compiled here with the C# compiler that comes with Windows. Nothing is downloaded. The
+// compiled here with the C# compiler that comes with Windows. Nothing else is downloaded. The
 // installer isn't signed, so Windows warns before running it; signing needs a certificate in
 // someone's name.
 //
@@ -46,10 +50,11 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findPrivateWords } from "../scripts/private-words.mjs";
 import { localEnv, parseJsonc, readLocal } from "../scripts/local.mjs";
-import { LINUX_RUNTIME, folderFiles, linuxPieces, selfExtracting, shellText } from "./linux.mjs";
+import { LINUX_RUNTIME, folderFiles, kept, linuxPieces, selfExtracting, shellText } from "./linux.mjs";
 import { DUNGEON_WORKER, portableConfig, portableDungeonConfig } from "./options.mjs";
 import { PRODUCT, stamp } from "./product.mjs";
 import { DATA_FOLDER } from "./settings.mjs";
+import { CLOUDFLARED } from "./tunnel.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..");
@@ -359,7 +364,7 @@ export function linuxValues(build) {
 
 /** The files in the Linux folder that are programs, and need marking as such when it's packed. */
 export function isLinuxProgram(name) {
-  return name === "node" || name === PRODUCT.command || name === "uninstall.sh" || name === `node_modules/${LINUX_RUNTIME}/bin/workerd`;
+  return name === "node" || name === PRODUCT.command || name === "uninstall.sh" || name === `node_modules/${LINUX_RUNTIME}/bin/workerd` || name === "cloudflared/cloudflared";
 }
 
 // ------------------------------------------------------------------ compiling, on Windows
@@ -428,6 +433,12 @@ async function stage(system, dist, to, build, work, { dungeonFrom = null, source
   // The local server.
   mkdirSync(join(to, "local-server"), { recursive: true });
   for (const f of SERVER_FILES) cpSync(join(HERE, f), join(to, "local-server", f));
+  // Cloudflare's tunnel program, for a table shared over the internet, and its licence.
+  const tunnel = tunnelDownloads(system);
+  const downloads = join(ROOT, "installers", "downloads");
+  mkdirSync(join(to, "cloudflared"), { recursive: true });
+  writeFileSync(join(to, ...tunnel.at.split("/")), await kept(downloads, tunnel.program, console.log));
+  writeFileSync(join(to, "licenses", "cloudflared-LICENSE.txt"), await kept(downloads, tunnel.licence, console.log));
   // Where this copy looks for newer versions, and the key it checks them with (update.mjs).
   if (source) writeFileSync(join(to, "update.json"), `${JSON.stringify(source, null, 2)}\n`);
   if (existsSync(join(ROOT, "LICENSE"))) cpSync(join(ROOT, "LICENSE"), join(to, system === "windows" ? "LICENSE.txt" : "LICENSE"));
@@ -503,10 +514,13 @@ async function stageWindows(to, build, work, has) {
     "The first time, it asks you to choose the GM's password. Your rooms, pictures and settings",
     `are kept apart from the program, in %LOCALAPPDATA%\\${DATA_FOLDER}: copy that folder to back them up.`,
     "",
-    "It also asks whether your home network may join. If it may, other devices use the address the",
+    "It also asks who can join. With your home network, other devices use the address the",
     "window shows, and Windows may ask whether to let \"workerd\", the program that runs the table,",
     "through the firewall. That is plain HTTP, private only as far as your network is, and voice",
     "chat works only on this computer (browsers want HTTPS for microphones).",
+    "",
+    "With the internet, the window shows a link that starts https:// for players anywhere. It",
+    "needs a GM password of 12 characters or more. The guide's chapter on this says the rest.",
     "",
     "To answer both again, or if the password is forgotten, run this in this folder:",
     `  ${PRODUCT.name}.cmd --setup`,
@@ -516,6 +530,7 @@ async function stageWindows(to, build, work, has) {
     "",
     "What's in this folder that isn't ours, and on what terms:",
     "  node.exe             Node.js (licenses\\node-LICENSE.txt)",
+    `  cloudflared\\         Cloudflare's tunnel program, for sharing over the internet: cloudflared ${CLOUDFLARED.version}, Apache-2.0 (licenses\\cloudflared-LICENSE.txt)`,
     ...carried(packages),
   ];
   writeFileSync(join(to, "README.txt"), windowsText(lines.join("\n"), "README.txt"));
@@ -555,9 +570,12 @@ async function stageLinux(to, build, has) {
     "The first time, it asks you to choose the GM's password. Your rooms, pictures and settings",
     `are kept apart from the program, in ~/.local/share/${values.DATA}: copy that folder to back them up.`,
     "",
-    "It also asks whether your home network may join. If it may, other devices use the address it",
+    "It also asks who can join. With your home network, other devices use the address it",
     "shows. That is plain HTTP, private only as far as your network is, and voice chat works only",
     "on this computer (browsers want HTTPS for microphones).",
+    "",
+    "With the internet, it shows a link that starts https:// for players anywhere. It needs a",
+    "GM password of 12 characters or more. The guide's chapter on this says the rest.",
     "",
     "To answer both again, or if the password is forgotten:",
     `  ${PRODUCT.command} --setup`,
@@ -567,6 +585,7 @@ async function stageLinux(to, build, has) {
     "",
     "What's in this folder that isn't ours, and on what terms:",
     "  node                 Node.js (licenses/node-LICENSE.txt)",
+    `  cloudflared/         Cloudflare's tunnel program, for sharing over the internet: cloudflared ${CLOUDFLARED.version}, Apache-2.0 (licenses/cloudflared-LICENSE.txt)`,
     ...carried(packages),
   ];
   writeFileSync(join(to, "README.txt"), shellText(lines.join("\n"), "README.txt"));
@@ -746,6 +765,24 @@ export function nameIt(name) {
   PRODUCT.setup = `${name}-Setup`;
 }
 
+/** The licence text of the cloudflared that's carried, as it is at that version in Cloudflare's own repository. */
+const CLOUDFLARED_LICENCE = "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd";
+
+/**
+ * Cloudflare's tunnel program for a system, and its licence: where each comes from, what it's
+ * kept as in installers/downloads, the checksum it must have, and where the program goes in the
+ * folder (`at`: where the launcher looks, tunnel.mjs).
+ */
+export function tunnelDownloads(system) {
+  const { version } = CLOUDFLARED;
+  const { file, sha256 } = CLOUDFLARED[system];
+  return {
+    at: `cloudflared/cloudflared${system === "windows" ? ".exe" : ""}`,
+    program: { file: `cloudflared-${version}-${file}`, url: `https://github.com/cloudflare/cloudflared/releases/download/${version}/${file}`, checksum: `sha256-${sha256}` },
+    licence: { file: `cloudflared-${version}-LICENSE`, url: `https://raw.githubusercontent.com/cloudflare/cloudflared/${version}/LICENSE`, checksum: `sha256-${CLOUDFLARED_LICENCE}` },
+  };
+}
+
 /**
  * Makes one system's installer, start to finish, and returns { installer, size, sha256,
  * dungeon }. `dist` is a plain build of the app already made (one is made here otherwise);
@@ -803,6 +840,7 @@ async function main() {
       console.log(`${mb(size).padStart(9)}  ${p.rel}@${p.version}  ${p.license}`);
     }
     console.log(`${mb(total).padStart(9)}  in ${packages.length} packages, and Node itself (${mb(statSync(process.execPath).size)}). Left out: ${NOT_NEEDED.join(", ")}.`);
+    console.log(`           and Cloudflare's tunnel program: cloudflared ${CLOUDFLARED.version}, Apache-2.0 (${CLOUDFLARED.windows.file} for Windows, ${CLOUDFLARED.linux.file} for Linux).`);
     return;
   }
   if (what === "dungeon") {
