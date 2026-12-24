@@ -6318,7 +6318,7 @@ export class Board implements BoardApi {
         const picked: string[] = [];
         for (const [id, n] of this.tokens) {
           // (Nor what can't be clicked: a compass, for players; an unseen token.)
-          if (!n.item || !n.group.listening() || n.gone) continue;
+          if (!n.item || !n.group.listening() || !n.group.visible() || n.gone) continue;
           if (inside(n.item.x, n.item.y) && !this.fogged(this.toScreen(n.item))) picked.push(id);
         }
         for (const [id, n] of this.drawings) {
