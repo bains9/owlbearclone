@@ -34,6 +34,8 @@ interface Settings {
   loadingLines: string[];
   dungeonPort?: number;
   updates?: string;
+  publicAddress?: string;
+  tunnelToken?: string;
 }
 interface Options {
   workerOptions(appDir: string): { options: WorkerOptions; crons: string[] };
@@ -53,8 +55,13 @@ interface SettingsModule {
   cleanSettings(raw: unknown): Settings;
   readSettings(dataDir: string): Settings;
   writeSettings(dataDir: string, settings: Settings): void;
-  passwordProblem(password: string): string | null;
+  MIN_PASSWORD_INTERNET: number;
+  passwordProblem(password: string, min?: number): string | null;
   yesOrNo(text: string, kept: boolean): boolean | null;
+  cleanPublicAddress(raw: unknown): string | null;
+  cleanTunnelToken(raw: unknown): string | null;
+  shareProblem(settings: { share: string; gmPassword: string }): string | null;
+  shareChoice(text: string, kept: string): string | null;
 }
 
 // The local server is plain .mjs: imported by a path tsc doesn't follow.
@@ -415,7 +422,15 @@ describe("the launcher's own process", () => {
   });
 });
 
-describe("the first run's question about the home network", () => {
+describe("the first run's question about who can join", () => {
+  it("takes 1, 2 or 3, keeps what it was on Enter, and asks again for anything else", () => {
+    expect(settingsOf.shareChoice("1", "internet")).toBe("this-computer");
+    expect(settingsOf.shareChoice(" 2 ", "this-computer")).toBe("home-network");
+    expect(settingsOf.shareChoice("3", "this-computer")).toBe("internet");
+    expect(settingsOf.shareChoice("", "internet")).toBe("internet");
+    for (const odd of ["4", "y", "internet", "0"]) expect(settingsOf.shareChoice(odd, "this-computer"), odd).toBeNull();
+  });
+
   it("takes a yes or a no, keeps what it was on Enter, and asks again for anything else", () => {
     for (const yes of ["y", "Y", "yes", " Yes "]) expect(settingsOf.yesOrNo(yes, false), yes).toBe(true);
     for (const no of ["n", "N", "no", "NO "]) expect(settingsOf.yesOrNo(no, true), no).toBe(false);
@@ -460,6 +475,42 @@ describe("the local server's settings", () => {
     expect(JSON.parse(fs.readFileSync(path.join(dir, "settings.json"), "utf8"))).toEqual({ port: 8080, share: "home-network", gmPassword: "a long password", loadingLines: ["One."] });
     fs.writeFileSync(path.join(dir, "settings.json"), "{ not json");
     expect(() => settingsOf.readSettings(dir)).toThrow(/settings\.json isn't valid JSON/);
+  });
+
+  it("has a third way to share: the internet", () => {
+    expect(settingsOf.SHARES).toEqual(["this-computer", "home-network", "internet"]);
+    expect(settingsOf.cleanSettings({ share: "internet" }).share).toBe("internet");
+    expect(settingsOf.cleanSettings({ share: "the-moon" }).share).toBe("this-computer");
+    // A file from before this means what it meant.
+    expect(settingsOf.cleanSettings({ share: "home-network", gmPassword: "eightchr" })).toEqual({ port: 5230, share: "home-network", gmPassword: "eightchr", loadingLines: [] });
+  });
+
+  it("keeps a tunnel of the GM's own only as a pair: an address and its token", () => {
+    const token = "eyJ" + "a".repeat(60);
+    expect(settingsOf.cleanSettings({ publicAddress: "https://table.example.com/rooms?x=1", tunnelToken: ` ${token} ` })).toMatchObject({ publicAddress: "https://table.example.com", tunnelToken: token });
+    for (const odd of [{ publicAddress: "https://table.example.com" }, { tunnelToken: token }, { publicAddress: "http://table.example.com", tunnelToken: token }, { publicAddress: "https://table.example.com", tunnelToken: "short" }]) {
+      const kept = settingsOf.cleanSettings(odd);
+      expect(kept.publicAddress, JSON.stringify(odd)).toBeUndefined();
+      expect(kept.tunnelToken, JSON.stringify(odd)).toBeUndefined();
+    }
+  });
+
+  it("takes only an address the internet could reach, over HTTPS", () => {
+    expect(settingsOf.cleanPublicAddress("https://Table.Example.com:8443/x")).toBe("https://table.example.com:8443");
+    for (const no of ["http://table.example.com", "https://localhost", "https://gamebox", "https://gamebox.local", "https://192.168.1.20", "https://user:pw@table.example.com", "ftp://table.example.com", "table.example.com", "", null, 7, "https://" + "a".repeat(300) + ".com"]) {
+      expect(settingsOf.cleanPublicAddress(no), String(no)).toBeNull();
+    }
+  });
+
+  it("wants a longer GM password before a table goes on the internet", () => {
+    expect(settingsOf.MIN_PASSWORD_INTERNET).toBe(12);
+    expect(settingsOf.passwordProblem("elevenchars", 12)).toBe("At least 12 characters, please.");
+    expect(settingsOf.passwordProblem("twelve chars", 12)).toBeNull();
+    expect(settingsOf.shareProblem({ share: "internet", gmPassword: "elevenchars" })).toBe(
+      "Sharing over the internet needs a GM password of at least 12 characters, because anyone with the link can try to guess it. Start it with --setup to choose one.",
+    );
+    expect(settingsOf.shareProblem({ share: "internet", gmPassword: "twelve chars" })).toBeNull();
+    expect(settingsOf.shareProblem({ share: "home-network", gmPassword: "eightchr" })).toBeNull();
   });
 
   it("want a GM password worth having", () => {
