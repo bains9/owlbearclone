@@ -3599,6 +3599,16 @@ export class Board implements BoardApi {
     return gmView || outlined || own ? "faint" : "gone";
   }
 
+  /**
+   * The token a spell would go on at a point on the map: none where the fog (or the dark) covers
+   * it, for those who can't see under it, as with every other tool. The fog is only asked when a
+   * token is there.
+   */
+  private castTokenAt(p: Point): TokenItem | null {
+    const t = this.tokenAt(p);
+    return t && !this.fogged(this.toScreen(p)) ? t : null;
+  }
+
   /** The topmost token (not a compass) this page shows at a point on the map. */
   private tokenAt(p: Point): TokenItem | null {
     let best: { t: TokenItem; z: number } | null = null;
@@ -3943,7 +3953,7 @@ export class Board implements BoardApi {
     if (onToken) {
       // On the caster themself (Magic Mantle...), cast as a character: their token, wherever the pointer is.
       const self = onToken.self && caster ? this.tokens.get(s.spellOpts.caster ?? "") : undefined;
-      const n = self ?? (at ? this.tokens.get(this.tokenAt(at)?.id ?? "") : undefined);
+      const n = self ?? (at ? this.tokens.get(this.castTokenAt(at)?.id ?? "") : undefined);
       if (!n?.item) return;
       c.save();
       c.setLineDash([8 * px, 6 * px]);
@@ -3997,7 +4007,7 @@ export class Board implements BoardApi {
     if (cast === "sign") {
       // A ring round where it'll show: the caster's token for a spell on themself, else the token under the pointer, or the spot.
       const own = spell.self && caster ? this.tokens.get(s.spellOpts.caster ?? "") : undefined;
-      const n = own ?? this.tokens.get(this.tokenAt(at)?.id ?? "");
+      const n = own ?? this.tokens.get(this.castTokenAt(at)?.id ?? "");
       const p = n?.item ? n.group.position() : at;
       const r = n?.item ? ((n.item.size * n.cell) / 2) * 1.2 : Math.max(reach, 6 * px);
       c.beginPath();
@@ -4264,8 +4274,8 @@ export class Board implements BoardApi {
         return;
       }
       case "spell": {
-        // Cast from a token pressed on, from its middle.
-        const hit = this.pickAt(pos);
+        // Cast from a token pressed on, from its middle (not one under fog, for those who can't see under it).
+        const hit = this.fogged(pos) ? null : this.pickAt(pos);
         const start = hit?.kind === "token" ? { x: hit.x, y: hit.y } : world;
         this.gesture = { kind: "spell", pointerId: e.pointerId, start, end: world };
         this.uiLayer.batchDraw();
@@ -6177,7 +6187,7 @@ export class Board implements BoardApi {
         const name = this.room.state.spellOpts.spell;
         // A spell on the caster themself (Magic Mantle, Wraithform...), cast as a character: on their token, wherever the click is.
         const onToken = tokenSpell(name);
-        const target = onToken ? ((onToken.self ? this.casterToken() : null) ?? this.tokenAt(world)) : null;
+        const target = onToken ? ((onToken.self ? this.casterToken() : null) ?? this.castTokenAt(world)) : null;
         // Cast as a character (from their card's Spells list): a spell needs a prayer left (if it
         // has to be prayed for) and the spell points, and casting it uses them up. Ending one on a
         // token (clicked again) doesn't.
@@ -6188,7 +6198,8 @@ export class Board implements BoardApi {
         else if (tokenSpell(name)) cast = this.spellOnToken(target);
         else {
           // Aimed at a token let go over: its middle (and a sign is on it).
-          const hit = this.pickAt(this.localPos(e));
+          const let_go = this.localPos(e);
+          const hit = this.fogged(let_go) ? null : this.pickAt(let_go);
           cast = hit?.kind === "token" ? this.castSpell(g.start, { x: hit.x, y: hit.y }, hit.id) : this.castSpell(g.start, world);
         }
         if (cast && as) {
