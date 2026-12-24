@@ -275,6 +275,43 @@ describe("the Room", () => {
     expect(r.initiative.entries).toEqual([entry("monsterent1", { value: 3, hidden: true, tokenId: "gob000000001" })]);
   });
 
+  // 23 December 2026: with Hidden ticked on a creature's card ("Only you see this token's rolls"), its
+  // Initiative roll stayed out of the players' chat but went into their list, a new row with the
+  // creature's name and the roll's total. The row a hidden roll makes is now the GM's alone.
+  it("keeps the row a creature's Hidden Initiative roll makes to the GM", async () => {
+    const gm = sock(gmConn());
+    const alice = sock(playerConn());
+    const r = room([goblin("gob000000001")], [gm, alice]);
+    (r as unknown as { env: unknown }).env = { DIRECTORY: { getByName: () => ({ gmDice: async () => null, diceFor: async () => null }) } };
+    await r.handle(gm, gm.conn, { t: "roll", expr: "1d10+3", label: "Goblin: initiative", initiative: { tokenId: "gob000000001" }, private: true }, 1);
+    // The GM has the roll and the row...
+    expect(rollTotal(gm)).toBeGreaterThan(3);
+    expect(r.initiative.entries).toEqual([{ id: expect.any(String), name: "Goblin", value: Math.min(10, rollTotal(gm)!), color: "#d62f2f", tokenId: "gob000000001", hidden: true }]);
+    expect(r.initiativeFor(gm.conn).entries).toHaveLength(1);
+    // ...and a player neither: not in chat, and no row with the goblin's name and number.
+    expect(alice.sent.filter((m) => m.t === "chat")).toHaveLength(0);
+    expect(r.initiativeFor(alice.conn).entries).toEqual([]);
+    for (const m of alice.sent.filter((x) => x.t === "initiative")) expect(m.initiative?.entries).toEqual([]);
+  });
+
+  it("still shows everyone the row an open roll makes, the GM's as a player's", async () => {
+    const gm = sock(gmConn());
+    const alice = sock(playerConn());
+    const r = room([goblin("gob000000001")], [gm, alice]);
+    (r as unknown as { env: unknown }).env = { DIRECTORY: { getByName: () => ({ gmDice: async () => null, diceFor: async () => null }) } };
+    await r.handle(gm, gm.conn, { t: "roll", expr: "1d10+3", label: "Goblin: initiative", initiative: { tokenId: "gob000000001" } }, 1);
+    expect(r.initiative.entries[0]).not.toHaveProperty("hidden");
+    expect(r.initiativeFor(alice.conn).entries).toHaveLength(1);
+  });
+
+  it("leaves a player's To GM roll's row as it was: theirs is a character everyone sees", async () => {
+    const alice = sock(playerConn());
+    const pc = goblin("pctoken0001", { character: SHEET, label: "Testa", color: "#123456", owner: "alice" });
+    const r = room([pc], [alice]);
+    await r.handle(alice, alice.conn, { t: "roll", expr: "1d10+2", label: "Testa: initiative", initiative: { tokenId: pc.id }, private: true }, 1);
+    expect(r.initiative.entries[0]).not.toHaveProperty("hidden");
+  });
+
   it("takes a token's row out of the list when the token goes, the turn passing on", () => {
     const gm = sock(gmConn());
     const r = room([goblin("gob000000001"), goblin("gob000000002")], [gm], {

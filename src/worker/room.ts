@@ -1599,7 +1599,7 @@ export class Room extends DurableObject<Env> {
           ...(dice !== PLAIN_DICE ? { dice } : {}),
           ...(msg.private ? { private: true } : {}),
         });
-        if (msg.initiative) this.rollIntoInitiative(conn, msg.initiative, roll.total);
+        if (msg.initiative) this.rollIntoInitiative(conn, msg.initiative, roll.total, !!msg.private);
         return;
       }
 
@@ -2299,9 +2299,11 @@ export class Room extends DurableObject<Env> {
   /**
    * A token's initiative rolled in the chat (a character card's Initiative): the roll's total goes
    * into the list, as a new entry or as the number of the token's entry already there. Only for a
-   * token the roller can see, and never into an entry the GM keeps from them.
+   * token the roller can see, and never into an entry the GM keeps from them. A new entry made by
+   * a roll the GM kept hidden (`secret`: a creature's card with Hidden ticked) is the GM's alone,
+   * as the roll is: the players' list would otherwise show its name and total.
    */
-  private rollIntoInitiative(conn: Player, raw: unknown, total: number): void {
+  private rollIntoInitiative(conn: Player, raw: unknown, total: number, secret = false): void {
     const tokenId = raw && typeof raw === "object" ? (raw as { tokenId?: unknown }).tokenId : undefined;
     const token = isId(tokenId) ? this.items.get(tokenId) : undefined;
     if (token?.kind !== "token" || isCompass(token)) return;
@@ -2318,7 +2320,7 @@ export class Room extends DurableObject<Env> {
     if (this.initiative.entries.length >= LIMITS.initiativeEntries) return;
     this.applyInitiative({
       op: "add",
-      entry: { id: randomId(10), name: cleanText(token.label, 40) || "Token", value, color: token.color, tokenId: token.id },
+      entry: { id: randomId(10), name: cleanText(token.label, 40) || "Token", value, color: token.color, tokenId: token.id, ...(gm && secret ? { hidden: true } : {}) },
     });
   }
 
