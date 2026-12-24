@@ -23,6 +23,7 @@ import { vaultRoute } from "./vaultRoutes";
 import { dungeonHop } from "./dungeon";
 import { finishGoogleSignIn, googleConfigured, startGoogleSignIn } from "./google";
 import { isThisComputer, plainHttpOk } from "./plainHttp";
+import { loginKey } from "./loginKey";
 import { notSharedHere, reachOf } from "./reach";
 import type { Reach } from "./reach";
 import { fileKey, smallFileKey } from "./room";
@@ -100,23 +101,6 @@ async function readJson(request: Request): Promise<Record<string, unknown> | nul
   }
 }
 
-/**
- * The key login attempts are counted under. IPv6 addresses count per /64, since
- * anyone with IPv6 has a whole /64 to rotate through.
- */
-function loginKey(request: Request): string {
-  const ip = request.headers.get("CF-Connecting-IP") ?? "local";
-  if (!ip.includes(":")) return ip;
-  const [head, tail] = ip.split("::");
-  const left = head ? head.split(":") : [];
-  const right = tail !== undefined ? (tail ? tail.split(":") : []) : [];
-  const groups = tail !== undefined ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right] : left;
-  return `${groups
-    .slice(0, 4)
-    .map((g) => (g || "0").toLowerCase())
-    .join(":")}::/64`;
-}
-
 export default {
   // Each night: the backup, into the GM's Google Drive (backupJob.ts). It does nothing until that's set up.
   async scheduled(_controller, env): Promise<void> {
@@ -177,7 +161,7 @@ async function followEverywhere(env: Env, sheetId: string): Promise<void> {
   );
 }
 
-async function route(request: Request, env: Env, url: URL, _reach: Reach | null): Promise<Response> {
+async function route(request: Request, env: Env, url: URL, reach: Reach | null): Promise<Response> {
   const { pathname } = url;
   const method = request.method;
   // The cookie is Secure everywhere except where plain HTTP is allowed at all (plainHttp.ts).
@@ -222,16 +206,18 @@ async function route(request: Request, env: Env, url: URL, _reach: Reach | null)
 
   if (pathname === "/api/login" && method === "POST") {
     if (!env.GM_PASSWORD) return fail(503, "The GM password hasn't been set on the server yet.");
-    const key = loginKey(request);
+    // Counted by how they reached the table (loginKey.ts): the GM at the computer has tries nobody else can use up.
+    const key = loginKey(request.headers.get("CF-Connecting-IP"), reach);
+    const own = reach === "here";
     const directory = env.DIRECTORY.getByName("main");
     const body = await readJson(request);
     const password = typeof body?.password === "string" ? body.password : "";
     // The attempt is counted before the password is checked, in one step.
-    if (!(await directory.beginLoginAttempt(key))) {
+    if (!(await directory.beginLoginAttempt(key, own))) {
       return fail(429, "Too many wrong passwords. Try again in 15 minutes.");
     }
     if (!(await passwordMatches(password, env))) return fail(401, "Wrong password.");
-    await directory.loginSucceeded(key);
+    await directory.loginSucceeded(key, own);
     return json({ gm: true }, 200, { "Set-Cookie": await sessionCookie(env, secure) });
   }
 

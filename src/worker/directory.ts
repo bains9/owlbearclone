@@ -868,11 +868,19 @@ export class Directory extends DurableObject<Env> {
    * and counting in one call means requests sent at the same time can't all slip
    * through before any failure is recorded. A successful sign-in gives the attempt
    * back with loginSucceeded().
+   *
+   * `own`: the attempt was made at the computer the table runs on (a table on its GM's own
+   * computer: loginKey.ts). It has its ten tries like anyone, but everyone's cap neither stops
+   * it nor counts it: nobody elsewhere can close the GM's sign-in where the table is.
    */
-  beginLoginAttempt(key: string): boolean {
+  beginLoginAttempt(key: string, own = false): boolean {
     const now = Date.now();
     this.sql.exec(`DELETE FROM login_failures WHERE window_start < ?`, now - FAILURE_WINDOW_MS);
     if (this.failures(key, now) >= MAX_FAILURES) return false;
+    if (own) {
+      this.bump(key, now, 1);
+      return true;
+    }
     if (this.failures(GLOBAL_KEY, now) >= MAX_GLOBAL_FAILURES) {
       // Someone is guessing from many addresses. Addresses the GM has signed in from
       // before still get their own 10 tries, so the GM isn't locked out at home.
@@ -889,9 +897,11 @@ export class Directory extends DurableObject<Env> {
     return true;
   }
 
-  loginSucceeded(key: string): void {
+  loginSucceeded(key: string, own = false): void {
     const now = Date.now();
     this.sql.exec(`DELETE FROM login_failures WHERE ip = ?`, key);
+    // An attempt at the computer itself was never counted toward everyone's cap, and needs no trust.
+    if (own) return;
     this.bump(GLOBAL_KEY, now, -1);
     this.sql.exec(
       `INSERT INTO trusted_logins (ip, last_ok) VALUES (?, ?) ON CONFLICT(ip) DO UPDATE SET last_ok = excluded.last_ok`,
