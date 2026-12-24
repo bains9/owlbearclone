@@ -129,14 +129,20 @@ export function dungeonPortFor(settings) {
  * it listens to this computer alone or to the home network too (`address` is where that
  * network would open it, which goes into the links the GM copies).
  *
+ * Shared over the internet it listens to this computer alone: the tunnel the launcher runs
+ * (tunnel.mjs) is the only way in, and `publicAddress` is the address that tunnel has, which
+ * the app is told so it answers there (src/worker/reach.ts). `startId` is a value made new at
+ * each start, which the app says back, so the launcher can tell this running copy from any other.
+ *
  * With a built Dungeon in `dungeonDir`, it runs beside the app at a port of its own (the one
  * after the app's, unless settings say another), listening to whoever the app listens to. Each
  * is told the other's port and nothing more: both are this computer, by whatever name a browser
  * reached it. Dungeon's maps go in the same data folder, and the app's backups take them too.
  */
-export function serverOptions({ appDir, dataDir, settings, address, dungeonDir }) {
+export function serverOptions({ appDir, dataDir, settings, address, dungeonDir, publicAddress = null, startId = null }) {
   const { options, crons } = workerOptions(appDir);
   const home = settings.share === "home-network";
+  const internet = settings.share === "internet";
   const host = home ? "0.0.0.0" : "127.0.0.1";
   const dungeon = dungeonOptions(dungeonDir, options.name);
   const dungeonPort = dungeon ? dungeonPortFor(settings) : null;
@@ -145,9 +151,12 @@ export function serverOptions({ appDir, dataDir, settings, address, dungeonDir }
     GM_PASSWORD: settings.gmPassword,
     // What a deployed table never has: it runs on its GM's own computer (the guide says how that works).
     LOCAL_SERVER: "yes",
+    ...(startId ? { START_ID: startId } : {}),
     ...(settings.loadingLines?.length ? { LOADING_LINES: settings.loadingLines } : {}),
     // Lets addresses inside the home network stay on plain HTTP (src/worker/plainHttp.ts).
     ...(home ? { PLAIN_HTTP: "home-network", ...(address ? { HOME_ADDRESS: address } : {}) } : {}),
+    // Lets the one address the tunnel has be answered, as HTTPS (src/worker/reach.ts).
+    ...(internet && publicAddress ? { PUBLIC_ADDRESS: publicAddress } : {}),
     ...(dungeon ? { DUNGEON_PORT: dungeonPort } : {}),
   };
   if (dungeon) {
@@ -159,6 +168,7 @@ export function serverOptions({ appDir, dataDir, settings, address, dungeonDir }
   return {
     crons,
     home,
+    internet,
     dungeonPort,
     runtime: {
       host,

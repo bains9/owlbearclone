@@ -39,7 +39,13 @@ interface Settings {
 }
 interface Options {
   workerOptions(appDir: string): { options: WorkerOptions; crons: string[] };
-  serverOptions(o: { appDir: string; dataDir: string; settings: Settings; address?: string; dungeonDir?: string | null }): { runtime: Runtime; crons: string[]; home: boolean; dungeonPort: number | null };
+  serverOptions(o: { appDir: string; dataDir: string; settings: Settings; address?: string; dungeonDir?: string | null; publicAddress?: string | null; startId?: string | null }): {
+    runtime: Runtime;
+    crons: string[];
+    home: boolean;
+    internet: boolean;
+    dungeonPort: number | null;
+  };
   dungeonOptions(dungeonDir: string | null | undefined, app?: string): WorkerOptions | null;
   dungeonPortFor(settings: { port: number; dungeonPort?: number }): number;
   portableDungeonConfig(cfg: Record<string, unknown>): Record<string, unknown>;
@@ -259,6 +265,30 @@ describe("the local server's options", () => {
     const at = "http://192.168.1.20:5230";
     expect(options.serverOptions({ appDir: app, dataDir: "/data", settings: { ...settings, share: "home-network" }, address: at }).runtime.workers[0].bindings).toEqual({ GM_PASSWORD: "a long password", LOCAL_SERVER: "yes", PLAIN_HTTP: HOME_NETWORK, HOME_ADDRESS: at });
     expect(options.serverOptions({ appDir: app, dataDir: "/data", settings, address: at }).runtime.workers[0].bindings).toEqual({ GM_PASSWORD: "a long password", LOCAL_SERVER: "yes" });
+  });
+
+  it("start it for this computer alone when it's shared over the internet: the tunnel is the only way in", () => {
+    const app = builtApp(BUILT);
+    const dungeonDir = builtDungeon(DUNGEON);
+    const base: Settings = { port: 5230, share: "internet", gmPassword: "a long password", loadingLines: [] };
+    const PUBLIC = "https://plain-words-here.trycloudflare.com";
+    const net = options.serverOptions({ appDir: app, dataDir: "/data", settings: base, dungeonDir, publicAddress: PUBLIC, startId: "s1" });
+    expect(net.internet).toBe(true);
+    expect(net.home).toBe(false);
+    expect(net.runtime.host).toBe("127.0.0.1");
+    const [table, dungeon] = net.runtime.workers;
+    expect(table.bindings).toEqual({ GM_PASSWORD: "a long password", LOCAL_SERVER: "yes", START_ID: "s1", PUBLIC_ADDRESS: PUBLIC, DUNGEON_PORT: 5231 });
+    expect(dungeon.unsafeDirectSockets).toEqual([{ host: "127.0.0.1", port: 5231 }]);
+    expect(dungeon.bindings.PLAIN_HTTP).toBeUndefined();
+    // Before the tunnel has an address there's none to give, and the app answers this computer alone.
+    expect(options.serverOptions({ appDir: app, dataDir: "/data", settings: base, startId: "s1" }).runtime.workers[0].bindings).toEqual({ GM_PASSWORD: "a long password", LOCAL_SERVER: "yes", START_ID: "s1" });
+    // The address means nothing unless the sharing says the internet.
+    for (const share of ["this-computer", "home-network"]) {
+      const other = options.serverOptions({ appDir: app, dataDir: "/data", settings: { ...base, share }, publicAddress: PUBLIC, startId: "s1" });
+      expect(other.internet, share).toBe(false);
+      expect(other.runtime.workers[0].bindings.PUBLIC_ADDRESS, share).toBeUndefined();
+      expect(other.runtime.workers[0].bindings.START_ID, share).toBe("s1");
+    }
   });
 
   it("run Dungeon beside the app when a built one is there: its own port, the app's sign-in, the same data folder", () => {
