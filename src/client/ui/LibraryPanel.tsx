@@ -12,6 +12,7 @@ import { LibraryShelf } from "./LibraryShelf";
 import { MonstersSection } from "./MonstersSection";
 import { NpcsSection } from "./NpcsSection";
 import { PartySection } from "./PartySection";
+import { Thumb } from "./Thumb";
 
 export function LibraryPanel() {
   const room = useRoom();
@@ -240,7 +241,7 @@ export function LibraryPanel() {
                       } else if (tab === "token") room.addToken({ assetId: a.id, label: label.trim() });
                     }}
                   >
-                    <img src={fileUrl(room.roomId, a.id)} alt={a.name} loading="lazy" draggable={false} />
+                    <Thumb url={fileUrl(room.roomId, a.id)} width={a.width} height={a.height} alt={a.name} draggable={false} />
                     <span class="asset-name">{a.name}</span>
                   </button>
                   {picked?.has(a.id) && (

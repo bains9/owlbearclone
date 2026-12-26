@@ -24,6 +24,7 @@ import { CommitInput, ConfirmDialog, Modal, NARROW, cx, useRoom, useRoomState } 
 import { DD_UI, NO_PENDING, dataRow, hasPending, localDataState, planDrop, planSkip, withoutPending } from "./ddText";
 import type { Pending } from "./ddText";
 import { SeasonPicker } from "./SeasonPicker";
+import { SceneThumb, Thumb } from "./Thumb";
 import { LightingSettings } from "./LightingSettings";
 
 /** The scene's own weather region, when it's somewhere else than the party: the calendar's regions to choose from. */
@@ -70,6 +71,8 @@ export function ScenesPanel() {
   const scenes = useRoomState((s) => s.scenes);
   const active = useRoomState((s) => s.activeSceneId);
   const view = useRoomState((s) => s.viewSceneId);
+  // The pictures the scenes' maps are, for their size: a thumbnail is made small to fit it.
+  const mapAssets = useRoomState((s) => s.assets);
   // The party split: who the GM sent to each scene (names shown again when who's here changes).
   const placed = useRoomState((s) => s.placed);
   useRoomState((s) => s.players);
@@ -110,12 +113,12 @@ export function ScenesPanel() {
       onClick={() => room.viewSceneLocally(s.id)}
       title="View this scene (players don't see it until you show it)"
     >
-      <div
-        class="scene-thumb"
-        style={{
-          background: s.background,
-          backgroundImage: s.mapAssetId ? `url(${fileUrl(room.roomId, s.mapAssetId)})` : undefined,
-        }}
+      {/* The map small, never its whole file: a list of big maps would have them all open at once (thumbs.ts). */}
+      <SceneThumb
+        url={s.mapAssetId ? fileUrl(room.roomId, s.mapAssetId) : null}
+        width={mapAssets[s.mapAssetId ?? ""]?.width ?? s.width}
+        height={mapAssets[s.mapAssetId ?? ""]?.height ?? s.height}
+        background={s.background}
       />
       <div class="scene-info">
         <span class="scene-title">{label ?? s.name}</span>
@@ -581,7 +584,7 @@ export function NewSceneDialog(props: {
           <div class="asset-grid">
             {maps.map((a) => (
               <button key={a.id} class="asset" title={a.name} onClick={() => create(sceneFromMap(a, name.trim() || a.name, order, covered, newSceneUnits(settings)))}>
-                <img src={fileUrl(room.roomId, a.id)} alt={a.name} loading="lazy" />
+                <Thumb url={fileUrl(room.roomId, a.id)} width={a.width} height={a.height} alt={a.name} />
                 <span class="asset-name">{a.name}</span>
               </button>
             ))}
@@ -1037,7 +1040,7 @@ function SceneEditor(props: { scene: Scene; onDone: () => void }) {
                     setPickMap(false);
                   }}
                 >
-                  <img src={fileUrl(room.roomId, a.id)} alt={a.name} loading="lazy" />
+                  <Thumb url={fileUrl(room.roomId, a.id)} width={a.width} height={a.height} alt={a.name} />
                   <span class="asset-name">{a.name}</span>
                 </button>
               ))}
