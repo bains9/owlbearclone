@@ -97,6 +97,7 @@ import {
 } from "./stampGeom";
 import type { Placed } from "./stampGeom";
 import type { FloorId } from "../../shared/terrain";
+import { thisBoardPixelRatio } from "./boardPixels";
 import { dropImage, getImage, imageFailed, imageStatus, retryImage } from "./images";
 import { SmallCopies, lowMemory, mapSource, meanwhile, sendSmallCopy, smallUrl, wholeAllowed } from "./mapPicture";
 import { FLYING_LIFT, WALL_HEIGHT, cardSize, coverScale, floorScale, initialsOf, piecesWithHeights, wallsOf, type Board3dSource, type Change3d, type CoverMap, type Floor3d, type PaintMap, type Standee, type Walls3d } from "./view3dModel";
@@ -155,6 +156,10 @@ const POINTER_HOLD_MS = 200;
 const PING_MS = 3500;
 /** Rings on a token the GM has found from the initiative list. */
 const SPOTLIGHT_COLOR = "#ffd23f";
+// Every canvas the board makes takes its pixels from this: fewer than the screen has on a phone or
+// tablet, where the board's seven canvases are drawn again on every frame of a pan (boardPixels.ts).
+Konva.pixelRatio = thisBoardPixelRatio();
+
 /**
  * Spells that move (drifting fog, a flyer's bob) are drawn again at most this often: about 30 times
  * a second, half a screen's rate, and half the work for a tablet.
@@ -1963,7 +1968,7 @@ export class Board implements BoardApi {
           height,
           // The map is drawn across the scene, whatever size its picture is.
           zoom: (this.stage.scaleX() * Math.max(scene.width, scene.height)) / Math.max(width, height, 1),
-          pixelRatio: window.devicePixelRatio || 1,
+          pixelRatio: Konva.pixelRatio,
           small: this.smallCopies.has(url, again),
           wholeAllowed: wholeAllowed(this.room.state.sharpMaps, lowMemory(navigator as { deviceMemory?: number; maxTouchPoints?: number })),
           inSeason,
