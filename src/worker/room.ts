@@ -8,6 +8,7 @@
 // gets back either the accepted change or a correction.
 
 import { canSeeMessage } from "../shared/chat";
+import { SMALL_SUFFIX } from "../shared/mapSmall";
 import { carried, partyLanding } from "../shared/landing";
 import { MAX_MOVE, MOVED_AWAY, canChangeRoom, samePicture, type MoveArrival, type MoveBundle, type RoomMap } from "../shared/roomMove";
 import { MAX_MOVE_BYTES, MAX_MOVE_MAPS, mapHeld, regroupFor, rehomeMaps, sameFile, stampOf, type ExploredRow, type MapArrival, type MapBundle, type MapPlan } from "../shared/mapMove";
@@ -211,6 +212,11 @@ const ROOM_NOT_BACKED_UP: ReadonlySet<string> = new Set(["sessions"]);
 
 export function fileKey(roomId: string, assetId: string): string {
   return `rooms/${roomId}/${assetId}`;
+}
+
+/** Where a big map's smaller copy is kept: beside the map (shared/mapSmall.ts). */
+export function smallFileKey(roomId: string, assetId: string): string {
+  return `${fileKey(roomId, assetId)}${SMALL_SUFFIX}`;
 }
 
 /** An explored map as the Room holds it: the grid's key, its bits, and those seen in colour (missing: all). */
@@ -1481,7 +1487,8 @@ export class Room extends DurableObject<Env> {
         this.assets.delete(asset.id);
         this.broadcast({ t: "asset.delete", id: asset.id }, (c) => canSeeAsset(asset, c));
         try {
-          await this.env.FILES.delete(fileKey(this.info!.id, asset.id));
+          // And its smaller copy, if it's a big map that has one.
+          await this.env.FILES.delete([fileKey(this.info!.id, asset.id), smallFileKey(this.info!.id, asset.id)]);
         } catch (err) {
           console.error(JSON.stringify({ message: "R2 delete failed", assetId: asset.id, error: String(err) }));
         }

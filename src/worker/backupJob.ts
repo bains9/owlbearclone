@@ -4,6 +4,7 @@
 // saying no for now) and carry on: what's already in Drive is never sent again. Only reads what it
 // backs up: the worst it can do to the table is nothing.
 import { DurableObject } from "cloudflare:workers";
+import { isSmallCopyKey } from "../shared/mapSmall";
 import { sealBytes } from "./seal";
 import { BUILD_ID } from "../shared/build";
 import {
@@ -279,6 +280,12 @@ export class BackupJob extends DurableObject<Env> {
     let sends = 0;
     for (const object of page.objects) {
       if (sends >= SENDS_PER_STEP) return;
+      if (isSmallCopyKey(object.key)) {
+        // A big map's smaller copy: not backed up, because a GM's page makes it again from the map.
+        run.after = object.key;
+        this.set("run", run);
+        continue;
+      }
       if (run.failing === object.key && run.tries >= SKIP_AFTER) {
         // It won't go: the rest shouldn't wait for it. This night's list says so.
         run.missing++;

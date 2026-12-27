@@ -23,7 +23,9 @@ import { vaultRoute } from "./vaultRoutes";
 import { dungeonHop } from "./dungeon";
 import { finishGoogleSignIn, googleConfigured, startGoogleSignIn } from "./google";
 import { isThisComputer, plainHttpOk } from "./plainHttp";
-import { fileKey } from "./room";
+import { fileKey, smallFileKey } from "./room";
+import { SMALL_MAX_BYTES, SMALL_SIDE, smallMime } from "../shared/mapSmall";
+import { SIZE_BYTES, imageSize } from "../shared/imageSize";
 import { staticFile } from "./staticFiles";
 import { dungeonFor, tableSettings } from "./table";
 import { MAX_UPLOAD_BYTES, uploadKind, uploadType } from "./uploads";
@@ -847,8 +849,28 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
   }
 
   const fileMatch = pathname.match(new RegExp(`^/api/files/(${ROOM_ID})/([A-Za-z0-9]{1,64})$`));
+  // A big map's smaller copy (shared/mapSmall.ts): the same address with ?small=1.
+  const small = !!fileMatch && url.searchParams.get("small") === "1";
+  if (fileMatch && small && method === "PUT") {
+    // Made by a GM's page from the map itself, once, and kept for good under the map's name.
+    if (!(await isGm(request, env))) return fail(401, "Sign in as the GM first.");
+    const [, roomId, assetId] = fileMatch;
+    if (!(await env.FILES.head(fileKey(roomId, assetId)))) return fail(404, "Not found.");
+    if (await env.FILES.head(smallFileKey(roomId, assetId))) return json({ small: true });
+    if (Number(request.headers.get("Content-Length") ?? "0") > SMALL_MAX_BYTES) return fail(413, "A map's smaller copy must be under 4 MB.");
+    const body = await request.arrayBuffer();
+    if (body.byteLength === 0) return fail(400, "The upload was empty.");
+    if (body.byteLength > SMALL_MAX_BYTES) return fail(413, "A map's smaller copy must be under 4 MB.");
+    const start = new Uint8Array(body, 0, Math.min(SIZE_BYTES, body.byteLength));
+    const mime = smallMime(start);
+    if (!mime) return fail(415, "A map's smaller copy is a WebP or a JPEG.");
+    const size = imageSize(start);
+    if (!size || Math.max(size.width, size.height) > SMALL_SIDE) return fail(400, "That isn't a smaller copy: it's too big, or its size can't be read.");
+    await env.FILES.put(smallFileKey(roomId, assetId), body, { httpMetadata: { contentType: mime, cacheControl: "public, max-age=31536000, immutable" } });
+    return json({ small: true }, 201);
+  }
   if (fileMatch && (method === "GET" || method === "HEAD")) {
-    const obj = await env.FILES.get(fileKey(fileMatch[1], fileMatch[2]), { onlyIf: request.headers });
+    const obj = await env.FILES.get(small ? smallFileKey(fileMatch[1], fileMatch[2]) : fileKey(fileMatch[1], fileMatch[2]), { onlyIf: request.headers });
     if (!obj) return fail(404, "Not found.");
     const headers = new Headers();
     obj.writeHttpMetadata(headers);
