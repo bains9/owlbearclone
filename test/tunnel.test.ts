@@ -51,6 +51,7 @@ const os = (await import(/* @vite-ignore */ "node:" + "os")) as { tmpdir(): stri
 const path = (await import(/* @vite-ignore */ "node:" + "path")) as { join(...parts: string[]): string; resolve(...parts: string[]): string };
 const cp = (await import(/* @vite-ignore */ "node:" + "child_process")) as {
   spawn(cmd: string, args: string[], o: Record<string, unknown>): { pid: number; unref(): void };
+  spawnSync(cmd: string, args: string[], o: Record<string, unknown>): { status: number | null; stdout: string };
 };
 const proc = (await import(/* @vite-ignore */ "node:" + "process")) as { default: { execPath: string; pid: number; kill(pid: number, signal?: number | string): boolean; env: Record<string, string | undefined> } };
 const node = proc.default;
@@ -134,6 +135,18 @@ describe("the address a Quick Tunnel prints", () => {
 });
 
 describe("starting and stopping it (a stand-in program, not cloudflared)", () => {
+  it("goes when its launcher exits, however that comes about", async () => {
+    // Seen 27 December 2026 on Ubuntu: an interrupt sent to the launcher alone left cloudflared running, and
+    // the link answering 502. The runtime answers the signal first, by exiting at once (fixtures/launcher-exits.mjs).
+    const run = cp.spawnSync(node.execPath, [path.resolve("test/fixtures/launcher-exits.mjs")], { encoding: "utf8", timeout: 20_000 });
+    expect(run.status).toBe(130);
+    const pid = Number(run.stdout);
+    expect(pid).toBeGreaterThan(0);
+    const left = !(await gone(pid));
+    if (left) node.kill(pid);
+    expect(left).toBe(false);
+  });
+
   it("resolves with the address once it's printed, and stop() ends the program", async () => {
     const dir = folder();
     const pidFile = path.join(dir, "tunnel.json");

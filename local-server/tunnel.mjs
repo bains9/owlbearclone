@@ -140,6 +140,20 @@ export function startTunnel({ exe, port, token = null, address = null, wait = 30
     let settled = false;
     let stopped = false;
     let exited = false;
+    // However the launcher comes to exit, the tunnel goes with it. Its own stop (run.mjs) takes
+    // a moment, and the runtime answers an interrupt, a hang-up or a request to end first, by
+    // exiting at once: on Linux that left the tunnel running with nothing behind it (Windows
+    // ends a program's children with it).
+    const withTheLauncher = () => {
+      if (!exited && child.pid) {
+        try {
+          child.kill();
+        } catch {
+          // Already gone.
+        }
+      }
+    };
+    process.on("exit", withTheLauncher);
     const forget = () => {
       if (pidFile) rmSync(pidFile, { force: true });
     };
@@ -179,6 +193,7 @@ export function startTunnel({ exe, port, token = null, address = null, wait = 30
     child.on("error", (err) => giveUp(err?.code === "ENOENT" ? "The tunnel program isn't in this copy of Tabletop." : `The tunnel program couldn't be started: ${err?.message ?? err}`));
     child.on("exit", () => {
       exited = true;
+      process.removeListener("exit", withTheLauncher);
       if (!settled) giveUp(whyItStopped(output));
       else if (!stopped) {
         forget();
