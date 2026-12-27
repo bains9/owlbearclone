@@ -98,6 +98,7 @@ import {
 import type { Placed } from "./stampGeom";
 import type { FloorId } from "../../shared/terrain";
 import { thisBoardPixelRatio } from "./boardPixels";
+import { plainDisc } from "./tokenDisc";
 import { dropImage, getImage, imageFailed, imageStatus, retryImage } from "./images";
 import { SmallCopies, lowMemory, mapSource, meanwhile, sendSmallCopy, smallUrl, wholeAllowed } from "./mapPicture";
 import { FLYING_LIFT, WALL_HEIGHT, cardSize, coverScale, floorScale, initialsOf, piecesWithHeights, wallsOf, type Board3dSource, type Change3d, type CoverMap, type Floor3d, type PaintMap, type Standee, type Walls3d } from "./view3dModel";
@@ -2345,17 +2346,7 @@ export class Board implements BoardApi {
       }
     }
     if (!drawn) {
-      body.add(
-        new Konva.Circle({
-          radius: r * 0.92,
-          fill: t.color,
-          stroke: "rgba(255,255,255,0.92)",
-          strokeWidth: Math.max(1.5, r * 0.08),
-          shadowColor: "#000",
-          shadowBlur: r * 0.2,
-          shadowOpacity: 0.45,
-        }),
-      );
+      body.add(new Konva.Circle(plainDisc(r, t.color)));
       const text = initials(t.label);
       if (text) {
         body.add(
