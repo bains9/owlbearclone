@@ -97,7 +97,8 @@ import {
 } from "./stampGeom";
 import type { Placed } from "./stampGeom";
 import type { FloorId } from "../../shared/terrain";
-import { getImage, imageFailed, imageStatus, retryImage } from "./images";
+import { dropImage, getImage, imageFailed, imageStatus, retryImage } from "./images";
+import { SmallCopies, lowMemory, mapSource, sendSmallCopy, smallUrl, wholeAllowed } from "./mapPicture";
 import { FLYING_LIFT, WALL_HEIGHT, cardSize, coverScale, floorScale, initialsOf, piecesWithHeights, wallsOf, type Board3dSource, type Change3d, type CoverMap, type Floor3d, type PaintMap, type Standee, type Walls3d } from "./view3dModel";
 import { shapeOf, type Object3d } from "./view3dObjects";
 import { buildingsOf, eavesOf, enclosedCells, samplesOf, type Building3d } from "./view3dRoofs";
@@ -508,6 +509,18 @@ export class Board implements BoardApi {
   /** The map picture redrawn for the scene's season (snow, autumn, blossom, drought). */
   private seasons: SeasonBaker;
   private renderedSeasonsOff = false;
+  private renderedSharpMaps = "auto";
+  /** Which maps have a smaller copy (mapPicture.ts), and the ones this GM's page has tried to make one for. */
+  private smallCopies = new SmallCopies();
+  private smallTried = new Set<string>();
+  /** Which picture of the map is on screen, and what would be chosen now (asked again when the zoom settles). */
+  private mapShowing: "small" | "whole" = "small";
+  private mapPick: (() => "small" | "whole" | "wait") | null = null;
+  private mapPicked: "small" | "whole" | "wait" = "whole";
+  private mapZoomTimer = 0;
+  private mapDropTimer = 0;
+  /** The map the board is showing, by its address: when that changes, the one before is let go. */
+  private mapUrl: string | null = null;
   /** Scenes' Dungeondraft data for seasons (sidecars, loaded once a seasonal scene needs one). */
   private sidecars: SidecarCache;
   /** Plans the season bake from the scene's data state (and remembers data the bake refused). */
@@ -1608,6 +1621,7 @@ export class Board implements BoardApi {
       this.zoomReport = requestAnimationFrame(() => {
         this.zoomReport = 0;
         this.room.store.set({ zoom: this.stage.scaleX() });
+        this.mapZoomSettled();
       });
     }
   }
@@ -1789,10 +1803,11 @@ export class Board implements BoardApi {
       force = true;
     }
 
-    if (scene !== this.renderedScene || s.seasonsOff !== this.renderedSeasonsOff) {
+    if (scene !== this.renderedScene || s.seasonsOff !== this.renderedSeasonsOff || s.sharpMaps !== this.renderedSharpMaps) {
       const prev = this.renderedScene;
       this.renderedScene = scene;
       this.renderedSeasonsOff = s.seasonsOff;
+      this.renderedSharpMaps = s.sharpMaps;
       if (scene) {
         const area = sceneBounds(scene);
         this.bgRect.position({ x: area.x0, y: area.y0 });
@@ -1914,12 +1929,68 @@ export class Board implements BoardApi {
     if (this.room.state.seasonsOff) this.seasons.clear();
     const dataState = this.publishDataState(scene);
     const url = scene.mapAssetId ? fileUrl(this.room.roomId, scene.mapAssetId) : null;
-    const img = url
-      ? getImage(url, () => {
-          this.renderedScene = null;
-          this.scheduleSync();
-        })
-      : null;
+    const again = () => {
+      this.renderedScene = null;
+      this.scheduleSync();
+    };
+    // A big map's smaller copy until someone zooms in past its sharpness; the whole map then (mapPicture.ts).
+    let img: HTMLImageElement | null = null;
+    let loading = url;
+    this.mapPick = null;
+    if (url !== this.mapUrl) {
+      // Another scene's map: the one before is let go, unless the board comes straight back to it.
+      const left = this.mapUrl;
+      this.mapUrl = url;
+      if (left) {
+        window.setTimeout(() => {
+          if (this.mapUrl !== left) {
+            dropImage(left);
+            dropImage(smallUrl(left));
+          }
+        }, 20_000);
+      }
+    }
+    if (url) {
+      const asset = this.room.state.assets[scene.mapAssetId!];
+      const width = asset?.width ?? scene.width;
+      const height = asset?.height ?? scene.height;
+      const inSeason = !!scene.season && !this.room.state.seasonsOff;
+      const pick = () =>
+        mapSource({
+          width,
+          height,
+          // The map is drawn across the scene, whatever size its picture is.
+          zoom: (this.stage.scaleX() * Math.max(scene.width, scene.height)) / Math.max(width, height, 1),
+          pixelRatio: window.devicePixelRatio || 1,
+          small: this.smallCopies.has(url, again),
+          wholeAllowed: wholeAllowed(this.room.state.sharpMaps, lowMemory(navigator as { deviceMemory?: number; maxTouchPoints?: number })),
+          inSeason,
+          showing: this.mapShowing,
+        });
+      this.mapPick = pick;
+      const want = (this.mapPicked = pick());
+      const has = this.smallCopies.has(url, again);
+      window.clearTimeout(this.mapDropTimer);
+      if (want === "small") {
+        img = getImage(smallUrl(url), again);
+        loading = smallUrl(url);
+        if (img) {
+          this.mapShowing = "small";
+          // The whole map, if this page had it open, is let go once it's clear nobody is zooming straight back in.
+          this.mapDropTimer = window.setTimeout(() => this.mapShowing === "small" && dropImage(url), 20_000);
+        }
+      } else if (want === "whole") {
+        img = getImage(url, again);
+        if (img) {
+          this.mapShowing = "whole";
+          // No smaller copy yet: a GM's page, which has the whole map open, makes it for everyone.
+          if (this.isGm && has === false) this.makeSmallCopy(url, img, width, height);
+        } else if (has) {
+          // Until the whole map has come, the smaller copy stays on screen.
+          img = getImage(smallUrl(url), again);
+        }
+      }
+    }
     let season: string | null = null;
     if (img) {
       // In season: the seasonal picture once it's made (the plain map, or the last season's, until then).
@@ -1943,7 +2014,29 @@ export class Board implements BoardApi {
     }
     // Seasonal pictures the board has moved on from can be freed now (never the one mapNode holds).
     this.seasons.release(this.mapNode.image());
-    this.setMapLoad({ url, status: img ? "ready" : url ? imageStatus(url) : "ready", season });
+    this.setMapLoad({ url, status: img ? "ready" : loading ? imageStatus(loading) : "ready", season });
+  }
+
+  /** The zoom has stopped changing: if another picture of the map is the one to show now, the map is looked at again. */
+  private mapZoomSettled(): void {
+    window.clearTimeout(this.mapZoomTimer);
+    this.mapZoomTimer = window.setTimeout(() => {
+      if (!this.mapPick || this.mapPick() === this.mapPicked) return;
+      this.renderedScene = null;
+      this.scheduleSync();
+    }, 300);
+  }
+
+  /** A GM's page makes a big map's smaller copy, once, from the whole map it has open, and sends it for everyone. */
+  private makeSmallCopy(url: string, whole: HTMLImageElement, width: number, height: number): void {
+    if (this.smallTried.has(url)) return;
+    this.smallTried.add(url);
+    void sendSmallCopy(url, whole, width, height).then(
+      (ok) => {
+        if (ok) this.smallCopies.made(url);
+      },
+      () => undefined,
+    );
   }
 
   /** Tells the page how the map picture is getting on, for the loading message (only when that changes). */

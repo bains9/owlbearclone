@@ -68,6 +68,7 @@ import type { MapLoad } from "./mapLoading";
 import { NO_TABLE_SETTINGS, cleanTableSettings, type TableSettings } from "../../shared/table";
 import { setDungeonUrl } from "../dungeonLink";
 import { setHomeAddress } from "../homeAddress";
+import type { SharpMaps } from "./mapPicture";
 import { voiceLink } from "./voiceLink";
 
 export type ToolId = "select" | "draw" | "erase" | "fog" | "build" | "measure" | "pointer" | "spell";
@@ -229,6 +230,8 @@ export interface RoomState {
   outdated: boolean;
   /** This device shows maps as drawn, without their season (a slow device, say). */
   seasonsOff: boolean;
+  /** Whether this device opens whole big maps when zoomed in: by its memory, always, or never (room/mapPicture.ts). */
+  sharpMaps: SharpMaps;
   /** This device offers the map in 3D (a 3D button by the zoom buttons; off to begin with). A table display: its link asks for it. */
   map3d: boolean;
   /** The map is showing in 3D on this device now (only while map3d is on). */
@@ -476,6 +479,18 @@ function wants3d(): boolean {
   return typeof location !== "undefined" && displayWants3d(location.search);
 }
 
+const SHARP_MAPS_KEY = "tabletop-sharp-maps";
+
+/** This device's setting for whole big maps (remembered in the browser): left to its memory unless it says. */
+function loadSharpMaps(): SharpMaps {
+  try {
+    const v = localStorage.getItem(SHARP_MAPS_KEY);
+    return v === "on" || v === "off" ? v : "auto";
+  } catch {
+    return "auto";
+  }
+}
+
 /** Whether this device has seasonal looks turned off (remembered in the browser). */
 function loadSeasonsOff(): boolean {
   try {
@@ -637,6 +652,7 @@ export class RoomClient {
       // A table display always shows the season, like any player's screen: one opened in the
       // GM's own browser mustn't take on the GM's "seasons off" for this device.
       seasonsOff: displayKey === null && loadSeasonsOff(),
+      sharpMaps: loadSharpMaps(),
       map3d: displayKey === null ? loadMap3d() : wants3d(),
       models3d: displayKey === null ? loadModels3d() : true,
       view3d: displayKey === null ? loadMap3d() && loadView3d() : wants3d(),
@@ -1984,6 +2000,17 @@ export class RoomClient {
       // Not remembered, but still applies until the page reloads.
     }
     this.store.set({ seasonsOff: off });
+  }
+
+  /** Whole big maps on this device when zoomed in: "auto" goes by its memory. */
+  setSharpMaps(v: SharpMaps): void {
+    try {
+      if (v === "auto") localStorage.removeItem(SHARP_MAPS_KEY);
+      else localStorage.setItem(SHARP_MAPS_KEY, v);
+    } catch {
+      // Not remembered, but still applies until the page reloads.
+    }
+    this.store.set({ sharpMaps: v });
   }
 
   /** Offers the map in 3D on this device, or stops offering it (and goes back to 2D). */

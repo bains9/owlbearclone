@@ -947,6 +947,7 @@ export function ProfileDialog(props: { onClose: () => void }) {
   const map3d = useRoomState((s) => s.map3d);
   const models3d = useRoomState((s) => s.models3d);
   const seasonsOff = useRoomState((s) => s.seasonsOff);
+  const sharpMaps = useRoomState((s) => s.sharpMaps);
   const gm = useRoomState((s) => s.me?.role === "gm");
   const wheelTurns = useRoomState((s) => s.wheelTurns);
   return (
@@ -969,6 +970,18 @@ export function ProfileDialog(props: { onClose: () => void }) {
         </label>
         <p class="small muted">
           Untick it if maps are slow to appear on this device: you'll see them as drawn. Everyone else still sees the season.
+        </p>
+        <label class="field">
+          <span>Sharp maps on this device</span>
+          <select value={sharpMaps} onChange={(e) => room.setSharpMaps(e.currentTarget.value as "auto" | "on" | "off")}>
+            <option value="auto">Automatic</option>
+            <option value="on">Always, when zoomed in</option>
+            <option value="off">Never</option>
+          </select>
+        </label>
+        <p class="small muted">
+          A very big map is shown from a smaller copy until you zoom in. Automatic leaves the whole map alone on a device with little memory: zoomed right
+          in, it's softer there, and the device keeps running.
         </p>
         <label class="check">
           <input

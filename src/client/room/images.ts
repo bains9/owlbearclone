@@ -5,6 +5,19 @@ interface Entry {
 }
 
 const cache = new Map<string, Entry>();
+/**
+ * Lets a picture go: the next call for it loads it again. For a whole big map the board has
+ * stopped showing (mapPicture.ts): kept here, it would stay open for as long as the page does.
+ */
+export function dropImage(url: string): void {
+  const entry = cache.get(url);
+  if (!entry) return;
+  cache.delete(url);
+  entry.waiters.clear();
+  entry.img.onload = entry.img.onerror = null;
+  entry.img.src = "";
+}
+
 /** How many times each image has failed, for backing off retries. */
 const failures = new Map<string, number>();
 const MAX_RETRIES = 6;
