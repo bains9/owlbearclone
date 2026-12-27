@@ -12,6 +12,7 @@ import { VoiceSection } from "./VoicePanel";
 import { canAdd, canDouble, canTwice, changeDie, doubled, poolExpr, poolSize, twiceRoll, twiceTitle } from "./dicePool";
 import type { Pool } from "./dicePool";
 import { dieShape, rollLook, rollWords, totalOutline } from "./diceLook";
+import { sweepSheen } from "./sheen";
 
 const DICE = [4, 6, 8, 10, 12, 20, 100];
 
@@ -45,6 +46,13 @@ export function ChatPanel() {
   /** The dice picked to roll together. */
   const [pool, setPool] = useState<Pool>({});
   const firstDie = useRef<HTMLButtonElement>(null);
+  /** The tray, whose sheen is swept now and then while it shows a painted set (sheen.ts). */
+  const trayRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const tray = trayRef.current;
+    if (!tray || !diceClass(myDice)) return;
+    return sweepSheen(tray);
+  }, [myDice]);
   /** Empties the pool; the focus, on a button that goes with it, moves to the first die. */
   const putBack = () => {
     setPool({});
@@ -201,7 +209,7 @@ export function ChatPanel() {
             </span>
           </div>
         )}
-        <div class={cx("dice-row", diceClass(myDice))}>
+        <div ref={trayRef} class={cx("dice-row", diceClass(myDice))}>
           {DICE.map((d, i) => (
             <button
               key={d}

@@ -25,21 +25,30 @@ const keyframes = (name: string) => new RegExp(`@keyframes ${name} \\{([\\s\\S]*
 describe("the dice tray's sheen", () => {
   it("is no longer a background shifted for ever", () => {
     expect(rules(".dice-painted .die-pick::before").join("\n")).not.toContain("infinite");
-    // Whatever runs without end on a tray die moves by transform alone.
+    // What crosses a tray die moves by transform alone, and nothing on the tray runs without end:
+    // an animation that's running, even at rest, costs style work on every frame the page draws.
+    // A sweep is one crossing, started by a timer (test/sheenTimer.test.ts).
     const strip = rules(".dice-painted .die-pick .die-sheen > i").join("\n");
-    expect(strip).toContain("animation: dice-sheen-slide 6s ease-in-out infinite;");
+    expect(strip).not.toContain("animation");
+    expect(css).not.toMatch(/dice-sheen-slide[^;]*infinite/);
+    const sweep = rules(".dice-painted.sheen-sweep .die-pick .die-sheen > i").join("\n");
+    expect(sweep).toContain("animation: dice-sheen-slide 2.1s ease-in-out 1;");
     const slide = keyframes("dice-sheen-slide");
     expect(slide).toContain("transform:");
     expect(slide).not.toMatch(/background|left:|width:/);
   });
 
-  it("sweeps as before: a strip three dice wide, from two dice to the left to its place, in the first 35% of 6 seconds", () => {
+  it("sweeps as before: a strip three dice wide, from two dice to the left to its place, in 2.1 seconds (the first 35% of 6)", () => {
     const strip = rules(".dice-painted .die-pick .die-sheen > i").join("\n");
     expect(strip).toContain("width: 300%;");
     expect(strip).toContain("background: var(--d-sheen) no-repeat;");
     expect(strip).toContain("background-size: 100% 100%;");
-    expect(strip).toContain("transform: translateX(calc(-200% / 3));");
-    expect(keyframes("dice-sheen-slide").replace(/\s+/g, " ")).toContain("0% { transform: translateX(calc(-200% / 3)); } 35%, 100% { transform: translateX(0); }");
+    // At rest it sits where a sweep ends, as it did for the last 65% of every 6 seconds.
+    expect(strip).toContain("transform: translateX(0);");
+    // It keeps a layer of its own between sweeps: without one, an ordinary monitor smooths the dice's letters one
+    // way while the strip crosses and another while it rests, and they shimmer every six seconds.
+    expect(strip).toContain("will-change: transform;");
+    expect(keyframes("dice-sheen-slide").replace(/\s+/g, " ")).toContain("from { transform: translateX(calc(-200% / 3)); } to { transform: translateX(0); }");
     // The old one, still used for a die that has just come and one under the pointer, for comparison.
     expect(keyframes("dice-sheen").replace(/\s+/g, " ")).toContain("0% { background-position: 100% 0; } 35%, 100% { background-position: 0 0; }");
   });
@@ -52,7 +61,7 @@ describe("the dice tray's sheen", () => {
   });
 
   it("stays still for those who ask for less motion", () => {
-    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\n {2}\.dice-painted \.die-pick \.die-sheen > i \{\n {4}animation: none;/);
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\n {2}\.dice-painted\.sheen-sweep \.die-pick \.die-sheen > i \{\n {4}animation: none;/);
   });
 
   it("has its strip in every die of the tray", () => {

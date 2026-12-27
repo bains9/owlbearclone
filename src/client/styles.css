@@ -2506,7 +2506,11 @@ button:disabled {
    people. Shifting a background (as a die's first sheen does, above) draws the die again on every
    frame of it, and this one never ends: a tablet spent most of what it had on it. So on the tray
    the sheen is a strip of its own (.die-sheen, ChatPanel.tsx) that slides under the same rounded
-   edge, which the browser moves without drawing anything again. The same band, the same 6 seconds. */
+   edge, which the browser moves without drawing anything again. The same band, the same 6 seconds.
+   And it isn't an animation that never ends, resting between crossings: one that is running, even
+   at rest, has every die's style worked out again on each frame the page draws (a pan's every
+   frame). A crossing is one animation, started every 6 seconds by a timer (ui/sheen.ts), which puts
+   .sheen-sweep on the tray for as long as it lasts. */
 .dice-painted .die-pick::before {
   content: none;
 }
@@ -2530,20 +2534,24 @@ button:disabled {
   width: 300%;
   background: var(--d-sheen) no-repeat;
   background-size: 100% 100%;
-  transform: translateX(calc(-200% / 3));
-  animation: dice-sheen-slide 6s ease-in-out infinite;
+  transform: translateX(0);
+  /* Its own layer between sweeps too: without one, a monitor with one pixel to a point smooths the
+     dice's letters one way while the strip crosses and another while it rests. */
+  will-change: transform;
+}
+.dice-painted.sheen-sweep .die-pick .die-sheen > i {
+  animation: dice-sheen-slide 2.1s ease-in-out 1;
 }
 @keyframes dice-sheen-slide {
-  0% {
+  from {
     transform: translateX(calc(-200% / 3));
   }
-  35%,
-  100% {
+  to {
     transform: translateX(0);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .dice-painted .die-pick .die-sheen > i {
+  .dice-painted.sheen-sweep .die-pick .die-sheen > i {
     animation: none;
   }
 }

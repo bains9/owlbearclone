@@ -353,7 +353,7 @@ describe("choosing a character's dice", () => {
     // The GM's pick: the die beside Hidden, a list of the villains' sets over it.
     expect(chat).toContain(`<select aria-label="Your dice (the villains')" value={myDice} onChange={(e) => void setGmDice(room, e.currentTarget.value as DiceSetId)}>`);
     expect(chat).toContain("{GM_SETS.map((s) => (");
-    expect(chat).toContain(`<div class={cx("dice-row", diceClass(myDice))}>`);
+    expect(chat).toContain(`<div ref={trayRef} class={cx("dice-row", diceClass(myDice))}>`);
   });
 
   it("at the Worker: by their player or the GM, at one of the GM's tables, never the GM's own set", async () => {
