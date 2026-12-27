@@ -1,6 +1,7 @@
 import type { MapMoveProgress, MapMoveResult } from "../shared/mapMove";
 import type { MoveResult, RoomMap } from "../shared/roomMove";
 import { linkOrigin } from "./homeAddress";
+import { UPLOAD_LIMITS, sizeFromFile, uploadPlan } from "./pictureSize";
 import type { Asset, AssetKind, RoomInfo, RoomSummary } from "../shared/types";
 
 export class ApiError extends Error {
@@ -66,61 +67,74 @@ export function displayUrl(roomId: string, key: string): string {
   return `${linkOrigin()}/r/${roomId}?display=${encodeURIComponent(key)}`;
 }
 
-// Pictures only: a "mapdata" sidecar goes straight to uploadBlob, so it is never re-encoded.
-const LIMITS: Record<"map" | "token", { maxDim: number; maxBytes: number }> = {
-  // Big enough for detailed battle maps, small enough for a phone to hold in memory. 10240 since
-  // 16 November 2026 (it was 6144): Dungeon's maps can be 200 squares a side, and one that big
-  // still comes in at the 51 pixels a square a 120-square map always had (6144 / 120).
-  map: { maxDim: 10240, maxBytes: 12 * 1024 * 1024 },
-  token: { maxDim: 1024, maxBytes: 1.5 * 1024 * 1024 },
-};
 /** The longest map picture kept as it is; a longer one is shrunk (prepareImage). */
-export const MAP_MAX_SIDE = LIMITS.map.maxDim;
-
-const PASSTHROUGH = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"];
+export const MAP_MAX_SIDE = UPLOAD_LIMITS.map.maxDim;
 
 function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality: number): Promise<Blob | null> {
   return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
 }
 
-/**
- * Shrinks and re-encodes an image when it's larger than needed. Also says how big
- * the original was, so a grid measured on it can be scaled to match.
- */
-export async function prepareImage(
-  file: Blob,
-  kind: "map" | "token",
-): Promise<{ blob: Blob; width: number; height: number; sourceWidth: number; sourceHeight: number }> {
-  let bitmap: ImageBitmap;
-  try {
-    bitmap = await createImageBitmap(file);
-  } catch {
-    throw new Error("That file isn't an image this browser can read.");
-  }
-  const { width, height } = bitmap;
-  const { maxDim, maxBytes } = LIMITS[kind];
-  if (PASSTHROUGH.includes(file.type) && Math.max(width, height) <= maxDim && file.size <= maxBytes) {
-    bitmap.close();
-    return { blob: file, width, height, sourceWidth: width, sourceHeight: height };
-  }
-  const scale = Math.min(1, maxDim / Math.max(width, height));
-  const w = Math.max(1, Math.round(width * scale));
-  const h = Math.max(1, Math.round(height * scale));
+/** A picture opened at w x h, on a canvas to be encoded from, without a copy of it being drawn where the browser can hand it over. */
+function canvasOf(bitmap: ImageBitmap, w: number, h: number): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
+  const hand = canvas.getContext("bitmaprenderer");
+  if (hand) {
+    hand.transferFromImageBitmap(bitmap);
+    return canvas;
+  }
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("This browser couldn't process the image.");
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(bitmap, 0, 0, w, h);
   bitmap.close();
+  return canvas;
+}
+
+/**
+ * Shrinks and re-encodes an image when it's larger than needed. Also says how big
+ * the original was, so a grid measured on it can be scaled to match.
+ *
+ * A big map is hundreds of megabytes once opened, so it is opened as little as can be
+ * (pictureSize.ts): not at all when it's kept as it is, and otherwise once, already at the
+ * size it will be kept at.
+ */
+export async function prepareImage(
+  file: Blob,
+  kind: "map" | "token",
+): Promise<{ blob: Blob; width: number; height: number; sourceWidth: number; sourceHeight: number }> {
+  const unreadable = () => new Error("That file isn't an image this browser can read.");
+  // Its size from the file's start; only a kind that doesn't say is opened to find out.
+  let size = await sizeFromFile(file);
+  if (!size) {
+    let whole: ImageBitmap;
+    try {
+      whole = await createImageBitmap(file);
+    } catch {
+      throw unreadable();
+    }
+    size = { width: whole.width, height: whole.height };
+    whole.close();
+  }
+  const plan = uploadPlan(size, file.size, file.type, kind);
+  if (plan.asIs) return { blob: file, width: size.width, height: size.height, sourceWidth: size.width, sourceHeight: size.height };
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file, { resizeWidth: plan.width, resizeHeight: plan.height, resizeQuality: "high" });
+  } catch {
+    throw unreadable();
+  }
+  const canvas = canvasOf(bitmap, plan.width, plan.height);
   let blob = await canvasToBlob(canvas, "image/webp", 0.88);
   // Older Safari can't encode WebP and silently returns PNG instead.
   if (!blob || blob.type !== "image/webp") {
     blob = await canvasToBlob(canvas, kind === "map" ? "image/jpeg" : "image/png", 0.9);
   }
+  // Its pixels go back now, not when the collector comes round.
+  canvas.width = canvas.height = 0;
   if (!blob) throw new Error("This browser couldn't process the image.");
-  return { blob, width: w, height: h, sourceWidth: width, sourceHeight: height };
+  return { blob, width: plan.width, height: plan.height, sourceWidth: size.width, sourceHeight: size.height };
 }
 
 /** Uploads image bytes as they are (already prepared, or restored from a backup). */

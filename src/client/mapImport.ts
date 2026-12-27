@@ -12,6 +12,7 @@
 
 import { randomId } from "../shared/ids";
 import { LIMITS } from "../shared/sanitize";
+import { sizeFromFile } from "./pictureSize";
 import type { GridType } from "../shared/types";
 import type { VttMeta } from "./dd/extract";
 import type { GridUnits } from "../shared/units";
@@ -240,9 +241,18 @@ function imageSize(f: File): Promise<{ width: number; height: number } | null> {
   if (!f.type.startsWith("image/")) return Promise.resolve(null);
   let size = imageSizes.get(f);
   if (!size) {
-    size = Promise.resolve()
-      .then(() => createImageBitmap(f))
-      .then(
+    // From the file's first bytes where it says (pictureSize.ts): opening a big map is hundreds of megabytes' work.
+    size = sizeFromFile(f).then((known) => known ?? openedSize(f));
+    imageSizes.set(f, size);
+  }
+  return size;
+}
+
+/** A picture's size by opening it: for a kind of file whose start doesn't say. */
+function openedSize(f: File): Promise<{ width: number; height: number } | null> {
+  return Promise.resolve()
+    .then(() => createImageBitmap(f))
+    .then(
       (bmp) => {
         const out = { width: bmp.width, height: bmp.height };
         bmp.close();
@@ -250,9 +260,6 @@ function imageSize(f: File): Promise<{ width: number; height: number } | null> {
       },
       () => null,
     );
-    imageSizes.set(f, size);
-  }
-  return size;
 }
 
 /** Files' text read once per batch (a .dd2vtt is read for its map_size by pairing, then whole by readMapFiles). */
