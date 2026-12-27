@@ -1,7 +1,7 @@
 // Which picture the board shows for a map: its smaller copy, or the whole of it
 // (src/client/room/mapPicture.ts; shared/mapSmall.ts says why there are two).
 import { describe, expect, it } from "vitest";
-import { SmallCopies, lowMemory, mapSource, wholeAllowed } from "../src/client/room/mapPicture";
+import { SmallCopies, lowMemory, mapSource, wholeAllowed, meanwhile } from "../src/client/room/mapPicture";
 
 const { readFile } = (await import("node:" + "fs/promises")) as { readFile(p: URL, e: string): Promise<string> };
 const source = (path: string) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
@@ -46,8 +46,34 @@ describe("which picture of a map the board shows", () => {
     expect(mapSource({ ...big, zoom: 0.12, small: false, wholeAllowed: false })).toBe("whole");
   });
 
-  it("is the whole map for a scene in season: its seasonal picture is made from the whole of it, for now", () => {
-    expect(mapSource({ ...big, zoom: 0.12, inSeason: true })).toBe("whole");
+  it("is the smaller copy for a scene in season at any zoom: a seasonal picture is made hardly any sharper than that copy is", () => {
+    // Zoomed right in, on a device that would open the whole map for a scene out of season.
+    expect(mapSource({ ...big, zoom: 3, inSeason: true })).toBe("small");
+    expect(mapSource({ ...big, zoom: 3, inSeason: true, showing: "whole" })).toBe("small");
+    expect(mapSource({ ...big, zoom: 0.12, inSeason: true })).toBe("small");
+  });
+
+  it("waits to hear whether a scene in season has a smaller copy, and is the whole map when it has none", () => {
+    expect(mapSource({ ...big, zoom: 3, inSeason: true, small: null })).toBe("wait");
+    expect(mapSource({ ...big, zoom: 3, inSeason: true, small: false })).toBe("whole");
+    // A map with no smaller copy to have is its own picture, in season or out.
+    expect(mapSource({ ...big, width: 4096, height: 3000, zoom: 3, inSeason: true, small: null })).toBe("whole");
+  });
+});
+
+describe("what stays on screen until the wanted picture has come", () => {
+  it("is the smaller copy while the whole map is on its way, when the map has one", () => {
+    expect(meanwhile("whole", { small: true, showing: "small" })).toBe("small");
+    expect(meanwhile("whole", { small: false, showing: "small" })).toBe(null);
+  });
+
+  it("is the whole map this page has open while the smaller copy is on its way: the map never blinks off", () => {
+    // A GM's page has just made the copy from the whole map it is showing, or someone zoomed back out.
+    expect(meanwhile("small", { small: true, showing: "whole" })).toBe("whole");
+  });
+
+  it("is nothing when this page has neither open: the whole map is never fetched just to fill the wait", () => {
+    expect(meanwhile("small", { small: true, showing: "small" })).toBe(null);
   });
 });
 

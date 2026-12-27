@@ -98,7 +98,7 @@ import {
 import type { Placed } from "./stampGeom";
 import type { FloorId } from "../../shared/terrain";
 import { dropImage, getImage, imageFailed, imageStatus, retryImage } from "./images";
-import { SmallCopies, lowMemory, mapSource, sendSmallCopy, smallUrl, wholeAllowed } from "./mapPicture";
+import { SmallCopies, lowMemory, mapSource, meanwhile, sendSmallCopy, smallUrl, wholeAllowed } from "./mapPicture";
 import { FLYING_LIFT, WALL_HEIGHT, cardSize, coverScale, floorScale, initialsOf, piecesWithHeights, wallsOf, type Board3dSource, type Change3d, type CoverMap, type Floor3d, type PaintMap, type Standee, type Walls3d } from "./view3dModel";
 import { shapeOf, type Object3d } from "./view3dObjects";
 import { buildingsOf, eavesOf, enclosedCells, samplesOf, type Building3d } from "./view3dRoofs";
@@ -1941,6 +1941,8 @@ export class Board implements BoardApi {
       // Another scene's map: the one before is let go, unless the board comes straight back to it.
       const left = this.mapUrl;
       this.mapUrl = url;
+      // Which picture is showing is said of this map: nothing of the new one is on screen yet.
+      this.mapShowing = "small";
       if (left) {
         window.setTimeout(() => {
           if (this.mapUrl !== left) {
@@ -1971,24 +1973,25 @@ export class Board implements BoardApi {
       const want = (this.mapPicked = pick());
       const has = this.smallCopies.has(url, again);
       window.clearTimeout(this.mapDropTimer);
-      if (want === "small") {
-        img = getImage(smallUrl(url), again);
-        loading = smallUrl(url);
-        if (img) {
+      const address = (which: "small" | "whole") => (which === "small" ? smallUrl(url) : url);
+      if (want !== "wait") {
+        img = getImage(address(want), again);
+        if (!img) {
+          // Until the wanted picture has come, the other one stays on screen if this page has it.
+          const stay = meanwhile(want, { small: has, showing: this.mapShowing });
+          if (stay) img = getImage(address(stay), again);
+        } else if (want === "small") {
           this.mapShowing = "small";
           // The whole map, if this page had it open, is let go once it's clear nobody is zooming straight back in.
-          this.mapDropTimer = window.setTimeout(() => this.mapShowing === "small" && dropImage(url), 20_000);
-        }
-      } else if (want === "whole") {
-        img = getImage(url, again);
-        if (img) {
+          // (Not while a season is being made: a GM's first look at a scene in season with no
+          // smaller copy makes it from the whole map, and that picture is read until it's done.)
+          this.mapDropTimer = window.setTimeout(() => this.mapShowing === "small" && !this.seasons.busy() && dropImage(url), 20_000);
+        } else {
           this.mapShowing = "whole";
           // No smaller copy yet: a GM's page, which has the whole map open, makes it for everyone.
           if (this.isGm && has === false) this.makeSmallCopy(url, img, width, height);
-        } else if (has) {
-          // Until the whole map has come, the smaller copy stays on screen.
-          img = getImage(smallUrl(url), again);
         }
+        if (want === "small") loading = smallUrl(url);
       }
     }
     let season: string | null = null;
@@ -2033,7 +2036,11 @@ export class Board implements BoardApi {
     this.smallTried.add(url);
     void sendSmallCopy(url, whole, width, height).then(
       (ok) => {
-        if (ok) this.smallCopies.made(url);
+        if (!ok) return;
+        this.smallCopies.made(url);
+        // This page goes over to the copy too, and lets the whole map go.
+        this.renderedScene = null;
+        this.scheduleSync();
       },
       () => undefined,
     );

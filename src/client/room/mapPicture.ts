@@ -5,7 +5,8 @@
 // the whole map on screen, and most of ordinary play. Zoomed in past that, the page fetches the
 // whole map and changes over once it has it; zoomed back out, it returns to the smaller one and
 // lets the whole map go. A device with little memory never opens the whole map: zoomed right
-// in its map is softer, and it keeps running.
+// in its map is softer, and it keeps running. A scene in season is made from the smaller copy on
+// every device, at any zoom.
 
 import { SMALL_MAX_BYTES, smallSize, wantsSmall } from "../../shared/mapSmall";
 
@@ -45,16 +46,32 @@ export function mapSource(o: {
   inSeason: boolean;
   showing: "small" | "whole";
 }): "small" | "whole" | "wait" {
-  // A map no bigger than a smaller copy has none; a scene in season is made from the whole map.
-  if (!wantsSmall(o.width, o.height) || o.inSeason) return "whole";
+  // A map no bigger than a smaller copy has none.
+  if (!wantsSmall(o.width, o.height)) return "whole";
   if (o.small === null) return "wait";
   // No smaller copy yet: the whole map is all there is, on any device.
   if (!o.small) return "whole";
-  if (!o.wholeAllowed) return "small";
+  // A scene in season shows a picture made from the map, and that one is made no bigger than
+  // 16 million pixels on any device (seasons.ts): 4000 a side for a square map, which the
+  // smaller copy already has. Only a long thin map on a computer could have been a little
+  // sharper from the whole map (up to 6144 on its long side), and opening that isn't worth it.
+  if (!o.wholeAllowed || o.inSeason) return "small";
   // How many of the device's pixels the map's longest side is being drawn across.
   const across = o.zoom * o.pixelRatio * Math.max(o.width, o.height);
   const has = Math.max(smallSize(o.width, o.height).width, smallSize(o.width, o.height).height);
   return across > has * (o.showing === "whole" ? 1 : SLACK) ? "whole" : "small";
+}
+
+/**
+ * The picture that stays on screen until the wanted one has come, when this page has one to
+ * show: the smaller copy while the whole map is on its way, and the whole map it is showing
+ * while the smaller copy is (a GM's page that has just made the copy, or anyone zooming back
+ * out). Null: neither is open here, and nothing is fetched only to fill the wait.
+ * `showing`: which picture of this map is on screen now.
+ */
+export function meanwhile(want: "small" | "whole", o: { small: boolean | null; showing: "small" | "whole" }): "small" | "whole" | null {
+  if (want === "whole") return o.small ? "small" : null;
+  return o.showing === "whole" ? "whole" : null;
 }
 
 /** A map's smaller copy's address, from the map's own. */

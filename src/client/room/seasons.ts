@@ -254,6 +254,11 @@ export class SeasonBaker {
     return this.current.get(outdoorKey(assetId, data));
   }
 
+  /** Whether a picture is being made now, from the map picture its job was given. */
+  busy(): boolean {
+    return this.baking !== null;
+  }
+
   /** Makes the picture for a job, unless it's already made, on its way, or has failed. */
   request(job: SeasonJob): void {
     if (this.disposed || this.baking === job.key || this.results.get(job.key)?.final || this.failed.has(job.key)) return;

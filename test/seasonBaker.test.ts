@@ -281,6 +281,18 @@ afterEach(() => {
 });
 
 describe("season baker", () => {
+  it("says whether a picture is being made, so the board keeps the map it's made from until it's done", async () => {
+    const b = board();
+    expect(b.baker.busy()).toBe(false);
+    b.show(job());
+    expect(b.baker.busy()).toBe(true);
+    await wait(2000);
+    expect(b.baker.busy()).toBe(false);
+    b.show(job("autumn"));
+    b.baker.cancel();
+    expect(b.baker.busy()).toBe(false);
+  });
+
   it("shows a quick version, then a sharp one as big as the device allows, freeing what's replaced", async () => {
     const b = board();
     b.show(job());
