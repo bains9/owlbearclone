@@ -15,6 +15,8 @@ describe("the biggest map picture Table keeps", () => {
   it("is the number the guide gives", () => {
     const text = JSON.stringify(GUIDE);
     expect(text).not.toContain("6144");
-    expect(text.match(/10,240 pixels/g)?.length).toBe(3);
+    // Five places: Owlbear backups, uploads, Dungeondraft maps (which gave the old 6,144 until
+    // 27 December 2026), and twice under Very big maps.
+    expect(text.match(/10,240 pixels/g)?.length).toBe(5);
   });
 });

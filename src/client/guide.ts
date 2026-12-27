@@ -1485,6 +1485,21 @@ export const GUIDE: GuideSection[] = [
           "With a phone held sideways, the toolbar scrolls if it doesn't fit.",
           "**Chat & dice** doesn't open by itself on smaller screens. Tap its button when you want it."
         ]
+      },
+      {
+        "title": "If a very big map is slow, or closes the browser",
+        "steps": [
+          "Open **Chat & dice**.",
+          "Click the person-and-pencil button (**Change your name or colour**).",
+          "Under **This device**, set **Sharp maps on this device** to **Never**."
+        ],
+        "notes": [
+          "A very big map is shown from a smaller copy until you zoom in. **Never** keeps it that way on this device: zoomed right in, the map is a little softer, and the device needs less memory.",
+          "**Automatic** does the same by itself on a device with little memory (most phones and tablets), and fetches the whole map when you zoom in on one with plenty. **Always, when zoomed in** fetches the whole map on any device.",
+          "It's only for this device, and anyone can set it, players too.",
+          "It makes no difference to a map that has no smaller copy yet. The GM's page makes one the first time it shows the map (see **Very big maps** under **Adding maps**).",
+          "If maps are still slow to appear, see **If maps are slow to appear on a device** under **Seasons**."
+        ]
       }
     ]
   },
@@ -3652,6 +3667,23 @@ export const GUIDE: GuideSection[] = [
           "It doesn't apply to Owlbear backups, because their fog comes from Owlbear.",
           "You can change your mind later with **Cover all** or **Clear all**, in **Edit scene** or on the fog tool."
         ]
+      },
+      {
+        "title": "Very big maps",
+        "steps": [
+          "Add the map as usual (see **Upload map images**).",
+          "Read the message at the bottom-left of the map, if one appears. It gives the map's size in pixels and about how much memory it takes on every device that opens it.",
+          "Open the new scene yourself once before the game, and leave it open for a few seconds. Your page makes a smaller copy of the map for everyone."
+        ],
+        "notes": [
+          "A map longer than 4,096 pixels on a side gets a smaller copy, 4,096 pixels on its longest side. Every device shows that copy until someone zooms in closer than the copy is sharp. That device then fetches the whole map, and goes back to the copy when they zoom out again.",
+          "The copy is made by the GM's page, the first time it shows the map. Until then everyone gets the whole map. Maps already in your rooms get theirs the same way: open each big scene once.",
+          "A scene in season always uses the smaller copy. A seasonal picture is never made much sharper than that.",
+          "A device with little memory never fetches the whole map by itself: zoomed right in, the map is a little softer there, and the device keeps running. That's one whose browser says it has 4 GB or less, and a touch device whose browser doesn't say (an iPhone or iPad, for one). Anyone can change that for their own device: see **Sharp maps on this device** under **Using a phone or tablet**.",
+          "The message appears for a map of about 6,800 by 6,800 pixels or more (about 175 MB once a browser has opened it). The biggest a map can be, 10,240 pixels a side, is about 400 MB.",
+          "About 100 to 150 pixels per square is plenty for any map. A smaller picture is quicker for everyone, and kinder to phones and tablets.",
+          "Deleting the map deletes its smaller copy. Backups leave the copy out: after a restore it's made again the first time you show the map."
+        ]
       }
     ]
   },
@@ -3670,7 +3702,7 @@ export const GUIDE: GuideSection[] = [
         "notes": [
           "The picture and its grid come across exactly, and so do the file's walls (those round objects too), doors and lights, for lighting and line of sight: tick **On for this scene** under **Lighting and line of sight** in **Edit scene** to use them (see **Lighting and line of sight**).",
           "Keep the .dungeondraft_map file Dungeondraft saves: attached to its scene, it makes seasons exact (see **Exact seasons for Dungeondraft maps** under **Seasons**). On its own it has no picture in it, so it can't make a scene, and Tabletop tells you so if you try.",
-          "About 100 to 150 pixels per square is plenty. Tabletop shrinks map pictures to 6,144 pixels on their long side, so a big map at Dungeondraft's usual 256 pixels per square is scaled down anyway, and a very big one can be too large for the browser to open.",
+          "About 100 to 150 pixels per square is plenty. Tabletop shrinks map pictures to 10,240 pixels on their long side, so a very big map at Dungeondraft's usual 256 pixels per square is scaled down anyway, and a big picture takes a lot of memory on every device (see **Very big maps** under **Adding maps**).",
           "Tools: Dungeondraft's Building tool is **Building** here (its Cave brush is Building's brush with dirt), the Wall tool is **Walls**, the Portal tool is **Doors**, the Terrain and Water brushes are **Terrain**, the Object tool is **Objects**, and the Select tool is **Select** (press **X**, and **X** again to go back).",
           "The same as in Dungeondraft: Space and drag, or drag with the middle mouse button, moves the map; Ctrl and the mouse wheel zoom; Ctrl+Z undoes and Ctrl+Y redoes; **[** and **]** change the brush size; holding Alt takes away instead of adding. In **Objects**, the wheel turns the next object 15° (**Z**+wheel 5°), **Alt**+wheel sizes it and a right-click turns it 90°. In **Select**, click or drag a box, **Shift** adds, **Delete** deletes, and **Ctrl+C** and **Ctrl+V** copy and paste, even between rooms.",
           "Different: walls follow grid lines, and objects stand on whole squares unless you untick **Snap to squares** (then anywhere, to a sixteenth of a square), turn in 5° steps and size from ½ to 3 squares. In **Select** the wheel turns 15° a notch (Dungeondraft: 30°) and **Z**+wheel 5° (Dungeondraft: 10°). Walls and floors can't be selected (floors can't in Dungeondraft either); doors can be selected only to delete them, and openings not at all. There's no mirror, layers, locking, lighting or levels (a scene is a level).",

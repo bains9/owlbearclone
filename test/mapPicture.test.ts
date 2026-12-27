@@ -1,6 +1,9 @@
 // Which picture the board shows for a map: its smaller copy, or the whole of it
 // (src/client/room/mapPicture.ts; shared/mapSmall.ts says why there are two).
 import { describe, expect, it } from "vitest";
+import { GUIDE } from "../src/client/guide";
+import { SMALL_SIDE } from "../src/shared/mapSmall";
+import { UPLOAD_LIMITS, bigPictureNote } from "../src/client/pictureSize";
 import { SmallCopies, lowMemory, mapSource, wholeAllowed, meanwhile } from "../src/client/room/mapPicture";
 
 const { readFile } = (await import("node:" + "fs/promises")) as { readFile(p: URL, e: string): Promise<string> };
@@ -149,5 +152,40 @@ describe("the board and the page", () => {
     const page = await source("src/client/ui/RoomPage.tsx");
     expect(page).toContain("Sharp maps on this device");
     expect(page).toContain("room.setSharpMaps(");
+  });
+});
+
+describe("the guide on very big maps", () => {
+  const part = (section: string, title: string) => GUIDE.find((s) => s.id === section)!.parts.find((p) => p.title === title);
+  const text = (p: { steps: string[]; notes: string[] } | undefined) => (p ? [...p.steps, ...p.notes].join("\n") : "");
+  const thousands = (n: number) => n.toLocaleString("en-US");
+
+  it("tells a GM about the smaller copy, who makes it, and the message a very big map brings", () => {
+    const t = text(part("adding-maps", "Very big maps"));
+    // The sizes are the code's own.
+    expect(t).toContain(`${thousands(SMALL_SIDE)} pixels`);
+    expect(t).toContain(`${thousands(UPLOAD_LIMITS.map.maxDim)} pixels`);
+    expect(t).toMatch(/smaller copy/);
+    expect(t).toMatch(/the first time/i);
+    expect(t).toMatch(/season/);
+    expect(t).toContain("**Sharp maps on this device**");
+    // The message is the one the app gives: for a map the guide's size gets one, and one a little smaller doesn't.
+    expect(bigPictureNote(6800, 6800)).not.toBeNull();
+    expect(bigPictureNote(6700, 6700)).toBeNull();
+    expect(t).toContain("6,800");
+  });
+
+  it("tells anyone how to keep to the smaller copy on their own device, in the app's own words", async () => {
+    const t = text(part("phone-and-tablet", "If a very big map is slow, or closes the browser"));
+    const page = await source("src/client/ui/RoomPage.tsx");
+    for (const label of ["This device", "Sharp maps on this device", "Automatic", "Always, when zoomed in", "Never"]) {
+      expect(t).toContain(`**${label}**`);
+      expect(page).toContain(`>${label}<`);
+    }
+    expect(t).toContain("**Change your name or colour**");
+  });
+
+  it("no longer gives the map limit of before 16 November 2026", () => {
+    expect(JSON.stringify(GUIDE.filter((s) => s.id !== "whats-new")).includes("6,144")).toBe(false);
   });
 });
