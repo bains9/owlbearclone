@@ -236,11 +236,28 @@ export async function stopLeftover(pidFile, exe) {
 }
 
 /**
+ * How a link made this time is asked for (untilItAnswers): not until `wait` after it was made,
+ * and for `tries` asks `every` apart. Its name takes a few seconds to exist (seen: about four),
+ * and whoever looks it up before then is told there's no such name, which that resolver then
+ * remembers for a minute (trycloudflare.com says 60 seconds). Asked at once and given up on
+ * after thirty seconds, a working link was called dead: seen twice in three starts on Ubuntu
+ * under WSL, 27 December 2026. So the first ask waits, and the asking outlasts the minute.
+ */
+export const MADE_LINK = { wait: 8000, tries: 45, every: 2000 };
+
+/** How untilItAnswers asks: an address of the GM's own at once and briefly; a link made at `madeAt`, as MADE_LINK says. */
+export function askingFor({ own, madeAt }) {
+  return own ? {} : { notBefore: madeAt + MADE_LINK.wait, tries: MADE_LINK.tries, every: MADE_LINK.every };
+}
+
+/**
  * Asks the public address who it is until it answers as this running copy (the value the
  * launcher made at this start, which the app says back in /api/me), or gives up. A new address
- * takes a few seconds to exist, and an address of the GM's own may lead somewhere else entirely.
+ * takes a few seconds to exist (`notBefore`: the time before which it isn't asked at all, see
+ * MADE_LINK), and an address of the GM's own may lead somewhere else entirely.
  */
-export async function untilItAnswers(address, startId, { tries = 15, every = 2000, ask = fetch } = {}) {
+export async function untilItAnswers(address, startId, { tries = 15, every = 2000, notBefore = 0, ask = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now } = {}) {
+  if (now() < notBefore) await sleep(notBefore - now());
   for (let i = 0; i < tries; i++) {
     try {
       // An address that takes the request and never answers mustn't hold the table's start up.
@@ -249,7 +266,7 @@ export async function untilItAnswers(address, startId, { tries = 15, every = 200
     } catch {
       // Not there yet, or not this table: asked again.
     }
-    if (i < tries - 1) await new Promise((r) => setTimeout(r, every));
+    if (i < tries - 1) await sleep(every);
   }
   return false;
 }

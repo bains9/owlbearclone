@@ -21,7 +21,9 @@ interface TunnelModule {
   addressIn(text: string): string | null;
   startTunnel(o: { exe: string; port: number; token?: string | null; address?: string | null; wait?: number; onExit?: () => void; pidFile?: string | null; configFile?: string | null; env?: Record<string, string | undefined> }): Promise<Tunnel>;
   stopLeftover(pidFile: string, exe: string): Promise<boolean>;
-  untilItAnswers(address: string, startId: string, o?: { tries?: number; every?: number; ask?: (url: string, init?: unknown) => Promise<Response> }): Promise<boolean>;
+  untilItAnswers(address: string, startId: string, o?: { tries?: number; every?: number; notBefore?: number; ask?: (url: string, init?: unknown) => Promise<Response>; sleep?(ms: number): Promise<void>; now?(): number }): Promise<boolean>;
+  MADE_LINK: { wait: number; tries: number; every: number };
+  askingFor(o: { own: boolean; madeAt: number }): { notBefore?: number; tries?: number; every?: number };
   sharer(o: {
     open(onExit: () => void): Promise<{ address: string; stop(): Promise<void> }>;
     answers(address: string): Promise<boolean>;
@@ -250,6 +252,55 @@ describe("asking the public address who it is", () => {
     });
     expect(ok).toBe(true);
     expect(asked).toEqual(Array(5).fill("https://x.trycloudflare.com/api/me"));
+  });
+
+  it("doesn't ask after a link made this time until its name has had time to exist", async () => {
+    // A resolver asked before the name exists remembers for a minute that there's no such name.
+    let clock = 1000;
+    const askedAt: number[] = [];
+    const ok = await tunnel.untilItAnswers("https://x.trycloudflare.com", "s1", {
+      notBefore: 1000 + tunnel.MADE_LINK.wait,
+      tries: 3,
+      every: 2000,
+      now: () => clock,
+      sleep: async (ms: number) => void (clock += ms),
+      ask: async () => (askedAt.push(clock), Response.json({ start: "s1" })),
+    });
+    expect(ok).toBe(true);
+    expect(askedAt).toEqual([1000 + tunnel.MADE_LINK.wait]);
+    expect(tunnel.MADE_LINK.wait).toBeGreaterThanOrEqual(5000);
+  });
+
+  it("keeps asking after a link made this time for longer than a resolver remembers there's no such name", async () => {
+    // trycloudflare.com's "no such name" is remembered for 60 seconds: giving up at 30 called a working link dead.
+    let clock = 0;
+    let asks = 0;
+    const ok = await tunnel.untilItAnswers("https://x.trycloudflare.com", "s1", {
+      tries: tunnel.MADE_LINK.tries,
+      every: tunnel.MADE_LINK.every,
+      now: () => clock,
+      sleep: async (ms: number) => void (clock += ms),
+      ask: async () => {
+        asks++;
+        if (clock < 75_000) throw Object.assign(new Error("fetch failed"), { cause: { code: "ENOTFOUND" } });
+        return Response.json({ start: "s1" });
+      },
+    });
+    expect(ok).toBe(true);
+    expect(asks).toBeGreaterThan(30);
+  });
+
+  it("asks an address of the GM's own at once and briefly, and a link made this time late and for long", async () => {
+    // The GM's own address exists already; one that leads elsewhere shouldn't hold the start up for minutes.
+    expect(tunnel.askingFor({ own: true, madeAt: 5000 })).toEqual({});
+    expect(tunnel.askingFor({ own: false, madeAt: 5000 })).toEqual({ notBefore: 5000 + tunnel.MADE_LINK.wait, tries: tunnel.MADE_LINK.tries, every: tunnel.MADE_LINK.every });
+    // The asking outlasts the minute a resolver remembers "no such name" for.
+    expect(tunnel.MADE_LINK.tries * tunnel.MADE_LINK.every).toBeGreaterThanOrEqual(80_000);
+  });
+
+  it("is how the launcher asks", async () => {
+    const run = fs.readFileSync(new URL("../local-server/run.mjs", import.meta.url) as unknown as string, "utf8");
+    expect(run).toMatch(/untilItAnswers\(address, startId, askingFor\(\{ own: !!ownAddress, madeAt \}\)\)/);
   });
 
   it("gives up after its tries", async () => {

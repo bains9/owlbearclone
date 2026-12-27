@@ -486,7 +486,8 @@ describe("the launcher, sharing over the internet", () => {
     const asked = text.indexOf("await share.confirm()", ready);
     expect(asked).toBeGreaterThan(ready);
     expect(asked).toBeLessThan(text.indexOf("sharedLines({"));
-    expect(text).toContain("answers: (address) => untilItAnswers(address, startId),");
+    // (How it asks, and for how long, is tunnel.mjs askingFor: test/tunnel.test.ts.)
+    expect(text).toContain("answers: (address) => untilItAnswers(address, startId, askingFor({ own: !!ownAddress, madeAt })),");
   });
 
   it("tells the app its public address through the runtime's options, and takes it back the same way", () => {
