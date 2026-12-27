@@ -84,3 +84,21 @@ export function uploadPlan(size: { width: number; height: number }, bytes: numbe
   const scale = Math.min(1, maxDim / Math.max(size.width, size.height));
   return { asIs: false, width: Math.max(1, Math.round(size.width * scale)), height: Math.max(1, Math.round(size.height * scale)) };
 }
+
+/** How many megabytes a picture takes once a browser has opened it: four bytes a pixel, whatever its file weighs. */
+export function openedMB(width: number, height: number): number {
+  return Math.round((width * height * 4) / (1024 * 1024));
+}
+
+/** From this many megabytes opened, a map is worth a word to its GM: a tablet or a phone has little to spare. */
+const HEAVY_MB = 175;
+
+/**
+ * What a GM is told when a map this size comes in, or null for an ordinary one. Every device
+ * that opens the scene holds the whole picture, so its cost is everyone's, not only the GM's.
+ */
+export function bigPictureNote(width: number, height: number): string | null {
+  const mb = openedMB(width, height);
+  if (mb < HEAVY_MB) return null;
+  return `This map is ${width} × ${height} pixels: about ${Math.round(mb / 50) * 50} MB of memory on every device that opens it, more while zoomed in. A smaller picture is kinder to tablets and phones.`;
+}

@@ -4,7 +4,7 @@
 // then failed. The picture was opened whole twice (once only to read its size), drawn into a
 // second canvas of 10240 x 10240 on the graphics card, and read back to be encoded.
 import { describe, expect, it } from "vitest";
-import { sizeFromFile, turnedOnItsSide, uploadPlan } from "../src/client/pictureSize";
+import { bigPictureNote, openedMB, sizeFromFile, turnedOnItsSide, uploadPlan } from "../src/client/pictureSize";
 
 const { readFile } = (await import("node:" + "fs/promises")) as { readFile(p: URL, e: string): Promise<string> };
 const source = (path: string) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
@@ -92,5 +92,32 @@ describe("how a picture is brought in", () => {
     const size = maps.slice(maps.indexOf("function imageSize("), maps.indexOf("/** Files' text read once per batch"));
     // Opened only for a file whose start doesn't say.
     expect(size).toContain("sizeFromFile(f).then((known) => known ?? openedSize(f))");
+  });
+});
+
+describe("telling the GM what a big map costs", () => {
+  it("knows how much memory a picture takes once a browser has opened it: four bytes a pixel", () => {
+    expect(openedMB(7200, 7200)).toBe(198);
+    expect(openedMB(10240, 10240)).toBe(400);
+    expect(openedMB(1024, 1024)).toBe(4);
+  });
+
+  it("says so when a map is big enough to matter on a tablet or a phone, in round numbers", () => {
+    expect(bigPictureNote(7200, 7200)).toBe("This map is 7200 × 7200 pixels: about 200 MB of memory on every device that opens it, more while zoomed in. A smaller picture is kinder to tablets and phones.");
+    expect(bigPictureNote(10240, 10240)).toBe("This map is 10240 × 10240 pixels: about 400 MB of memory on every device that opens it, more while zoomed in. A smaller picture is kinder to tablets and phones.");
+    expect(bigPictureNote(6600, 10120)).toMatch(/^This map is 6600 × 10120 pixels: about 250 MB /);
+  });
+
+  it("says nothing about an ordinary map", () => {
+    expect(bigPictureNote(4000, 3000)).toBeNull();
+    expect(bigPictureNote(6144, 6144)).toBeNull();
+    expect(bigPictureNote(0, 0)).toBeNull();
+  });
+
+  it("is said when a scene is made from such a map", async () => {
+    const panel = await source("src/client/ui/ScenesPanel.tsx");
+    expect(panel).toContain("bigPictureNote(");
+    // Once, for the biggest of what came in: not a line for every map of a batch.
+    expect(panel).toMatch(/const heavy = bigPictureNote\(biggest\.width, biggest\.height\);\s*if \(heavy\) room\.toast\(heavy\);/);
   });
 });

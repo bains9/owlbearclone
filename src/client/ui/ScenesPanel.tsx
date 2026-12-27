@@ -25,6 +25,7 @@ import { DD_UI, NO_PENDING, dataRow, hasPending, localDataState, planDrop, planS
 import type { Pending } from "./ddText";
 import { SeasonPicker } from "./SeasonPicker";
 import { SceneThumb, Thumb } from "./Thumb";
+import { bigPictureNote } from "../pictureSize";
 import { LightingSettings } from "./LightingSettings";
 
 /** The scene's own weather region, when it's somewhere else than the party: the calendar's regions to choose from. */
@@ -340,6 +341,12 @@ export function NewSceneDialog(props: {
         return;
       }
       room.viewSceneLocally(r.scenes[0].id);
+      // A very big map costs every device that opens it: said once, for the biggest that came in (pictureSize.ts).
+      const biggest = r.scenes.filter((x) => x.mapAssetId).reduce<Scene | null>((a, b) => (!a || b.width * b.height > a.width * a.height ? b : a), null);
+      if (biggest) {
+        const heavy = bigPictureNote(biggest.width, biggest.height);
+        if (heavy) room.toast(heavy);
+      }
       if (r.owlbear || r.notes.length || r.attach.length) {
         // Worth a proper look: what came in, what didn't, and how the Dungeondraft data went.
         setReport(r);
