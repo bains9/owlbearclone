@@ -86,6 +86,16 @@ export interface SightViewers {
 }
 
 /**
+ * Whether a scene's lighting has glows to draw (drawGlows), and whether any of them wavers: in
+ * the dark or at night, a light with a colour or a flicker. The board keeps them on a layer of
+ * their own, so a waver draws that layer alone and not every token with it.
+ */
+export function glowsOf(v: Pick<SceneVision, "on" | "daylight" | "lights"> | undefined): { any: boolean; flicker: boolean } {
+  if (!v?.on || v.daylight) return { any: false, flicker: false };
+  return { any: v.lights.some((l) => l.color || l.flicker), flicker: v.lights.some((l) => l.flicker) };
+}
+
+/**
  * In the dark or at night, the lights' own colour (and a flickering one's waver), under the
  * tokens: a glow out to its reach, only where it falls (clipped to its light's shape, so never
  * through a wall). Plain light that doesn't flicker has none.

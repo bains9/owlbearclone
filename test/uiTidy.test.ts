@@ -82,7 +82,7 @@ describe("Konva's warning", () => {
   it("about the number of layers is left out, and only that one", () => {
     const board = read("src/client/room/board.ts");
     expect(board).toMatch(
-      /Konva\.showWarnings = false;\n\s*this\.stage\.add\(this\.bgLayer, this\.drawLayer, this\.tokenLayer, this\.monoLayer, this\.sightLayer, this\.fogLayer, this\.uiLayer\);\n\s*Konva\.showWarnings = warn;/,
+      /Konva\.showWarnings = false;\n\s*this\.stage\.add\(this\.bgLayer, this\.drawLayer, this\.glowLayer, this\.tokenLayer, this\.monoLayer, this\.sightLayer, this\.fogLayer, this\.uiLayer\);\n\s*Konva\.showWarnings = warn;/,
     );
   });
 });

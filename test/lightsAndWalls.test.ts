@@ -148,9 +148,9 @@ describe("walls that stop tokens", () => {
     const sight = await readFile(new URL("../src/client/room/boardSight.ts", import.meta.url), "utf8");
     expect(sight).toContain("const index = new WallIndex(blockers([...fixed, ...zoneWalls], doors), area, size * 2);");
     expect(sight).toContain("const moveIndex = new WallIndex(blockers([...fixed, ...windows], doors), area, size * 2);");
-    // The lights' glow, under the tokens; a flickering one keeps the layer drawing.
-    expect(board).toContain("this.drawLightGlows(native(ctx));");
-    expect(board).toContain("const flicker = !!v?.on && !v.daylight && v.lights.some((l) => l.flicker);");
+    // The lights' glow, under the tokens on a layer of its own; a flickering one keeps that layer drawing (test/glowLayer.test.ts).
+    expect(board).toContain("sceneFunc: (ctx) => this.drawLightGlows(native(ctx))");
+    expect(board).toContain("const glows = glowsOf(this.renderedScene?.vision);");
   });
 });
 

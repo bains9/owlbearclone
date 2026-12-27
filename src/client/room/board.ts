@@ -46,7 +46,7 @@ import { voiceLink } from "./voiceLink";
 import { distanceSquares } from "../../shared/units";
 import { characterLabel, nightvisionOf, poseOf } from "../../shared/characters";
 import { WallIndex, doorNear, isOwnSightToken, isSightToken, lightNear, moveStop, segmentsOf, toggledDoor, type Seg } from "./vision";
-import { BoardSight, FOG_CACHE_MAX, drawGlows, type SceneArea, type SightGeometry } from "./boardSight";
+import { BoardSight, FOG_CACHE_MAX, drawGlows, glowsOf, type SceneArea, type SightGeometry } from "./boardSight";
 import { moonlightOf, weatherHere } from "../../shared/calendar";
 import type { Calendar } from "../../shared/calendar";
 import {
@@ -433,18 +433,23 @@ export class Board implements BoardApi {
   private bgLayer = new Konva.Layer({ listening: false });
   private drawLayer = new Konva.Layer();
   /**
+   * The lights' glows in the dark (boardSight.ts drawGlows): over the drawings, under the tokens,
+   * and on a canvas of their own, because a flickering light wavers thirty times a second and
+   * drawn with the tokens it had every one of them drawn again each time. Hidden on a scene
+   * with no glows.
+   */
+  private glowLayer = new Konva.Layer({ listening: false, visible: false });
+  private glowNode = new Konva.Shape({ listening: false, sceneFunc: (ctx) => this.drawLightGlows(native(ctx)) });
+  /** Keeps the glows drawing while a light flickers in the dark. */
+  private glowAnim: Konva.Animation;
+  private glowFrameAt = 0;
+  /**
    * The tokens, with the spell effects that stay on the map (drawings with fx) under them (ground)
    * and over them (air): one canvas for the three, as the fewer a page has, the lighter it runs.
    */
   private tokenLayer = new Konva.Layer();
   private tokenGroup = new Konva.Group();
-  private groundFx = new Konva.Shape({
-    listening: false,
-    sceneFunc: (ctx) => {
-      this.drawLightGlows(native(ctx));
-      this.drawZones(native(ctx), "ground");
-    },
-  });
+  private groundFx = new Konva.Shape({ listening: false, sceneFunc: (ctx) => this.drawZones(native(ctx), "ground") });
   private airFx = new Konva.Shape({ listening: false, sceneFunc: (ctx) => this.drawZones(native(ctx), "air") });
   /** Keeps the token layer drawing while a moving spell (fog, vines, water, a flyer...) is on the map. */
   private zoneAnim: Konva.Animation;
@@ -703,12 +708,14 @@ export class Board implements BoardApi {
     this.monoLayer.add(this.monoNode);
     this.uiLayer.add(this.previewGroup, this.rulerGroup, this.fxNode, this.trailNode, this.brushCursor, this.buildHover, this.doorNode);
     this.tokenLayer.add(this.groundFx, this.tokenGroup, this.airFx);
-    // Konva warns of more than five layers on every page. These seven are on purpose: the night's
-    // black and white needs a canvas of its own to blend, and the dark, the fog and what's drawn
-    // over them each cut holes in their own (see each). Only that one warning is left out.
+    this.glowLayer.add(this.glowNode);
+    // Konva warns of more than five layers on every page. These eight are on purpose: the night's
+    // black and white needs a canvas of its own to blend, the dark, the fog and what's drawn
+    // over them each cut holes in their own (see each), and the lights' glows have one so that a
+    // flicker doesn't draw every token again. Only that one warning is left out.
     const warn = Konva.showWarnings;
     Konva.showWarnings = false;
-    this.stage.add(this.bgLayer, this.drawLayer, this.tokenLayer, this.monoLayer, this.sightLayer, this.fogLayer, this.uiLayer);
+    this.stage.add(this.bgLayer, this.drawLayer, this.glowLayer, this.tokenLayer, this.monoLayer, this.sightLayer, this.fogLayer, this.uiLayer);
     Konva.showWarnings = warn;
     // A zone follows its drawing: whenever the drawings are drawn (moved, dragged, changed), so are the zones.
     // (A spell on a token follows the token: they're drawn together.)
@@ -718,6 +725,18 @@ export class Board implements BoardApi {
       this.zoneFrameAt = frame?.time ?? 0;
       this.animateTokens();
     }, this.tokenLayer);
+    // A flickering light's waver: the glows alone, as often as a moving spell.
+    this.glowAnim = new Konva.Animation((frame) => {
+      if (frame && frame.time - this.glowFrameAt < ZONE_FRAME_MS) return false;
+      this.glowFrameAt = frame?.time ?? 0;
+    }, this.glowLayer);
+    // Whatever asks for the tokens to be drawn again (lights changed, a door opened, a scene shown) used
+    // to have the glows drawn with them: it still does, and in the same frame.
+    const drawTokens = this.tokenLayer.batchDraw.bind(this.tokenLayer);
+    this.tokenLayer.batchDraw = () => {
+      this.glowLayer.batchDraw();
+      return drawTokens();
+    };
     // Grey drawn as "saturation" keeps what's under it (its light and dark) and takes away its colour.
     this.monoLayer.getNativeCanvasElement().style.mixBlendMode = "saturation";
 
@@ -1602,6 +1621,8 @@ export class Board implements BoardApi {
     for (const fn of this.cleanup) fn();
     this.setMapLoad(NO_MAP_LOAD);
     this.anim.stop();
+    this.zoneAnim.stop();
+    this.glowAnim.stop();
     this.stage.destroy();
     if (this.room.board === this) this.room.board = null;
   }
@@ -2975,13 +2996,21 @@ export class Board implements BoardApi {
     drawGlows(c, this.sightGeometry(scene, v), performance.now());
   }
 
-  /** Moving spells on the map, or a flickering light in the dark: the token layer is drawn again and again then. */
+  /**
+   * Moving spells on the map: the token layer is drawn again and again then. A flickering light in
+   * the dark: only the glows' layer is, which shows at all only on a scene that has glows.
+   */
   private syncZoneAnim(): void {
-    const v = this.renderedScene?.vision;
-    const flicker = !!v?.on && !v.daylight && v.lights.some((l) => l.flicker);
-    const run = this.zonesMove || flicker;
+    const run = this.zonesMove;
     if (run && !this.zoneAnim.isRunning()) this.zoneAnim.start();
     else if (!run && this.zoneAnim.isRunning()) this.zoneAnim.stop();
+    const glows = glowsOf(this.renderedScene?.vision);
+    if (this.glowLayer.visible() !== glows.any) {
+      this.glowLayer.visible(glows.any);
+      this.glowLayer.batchDraw();
+    }
+    if (glows.flicker && !this.glowAnim.isRunning()) this.glowAnim.start();
+    else if (!glows.flicker && this.glowAnim.isRunning()) this.glowAnim.stop();
   }
 
   /**
