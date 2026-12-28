@@ -12,6 +12,8 @@ interface Tunnel {
 interface Shared {
   address?: string;
   why?: string;
+  /** Not answering yet, and still being asked while the table runs. */
+  waiting?: boolean;
 }
 interface TunnelModule {
   CLOUDFLARED: { version: string; windows: { file: string; sha256: string }; linux: { file: string; sha256: string } };
@@ -21,7 +23,10 @@ interface TunnelModule {
   addressIn(text: string): string | null;
   startTunnel(o: { exe: string; port: number; token?: string | null; address?: string | null; wait?: number; onExit?: () => void; pidFile?: string | null; configFile?: string | null; env?: Record<string, string | undefined> }): Promise<Tunnel>;
   stopLeftover(pidFile: string, exe: string): Promise<boolean>;
-  untilItAnswers(address: string, startId: string, o?: { tries?: number; every?: number; notBefore?: number; ask?: (url: string, init?: unknown) => Promise<Response>; sleep?(ms: number): Promise<void>; now?(): number }): Promise<boolean>;
+  untilItAnswers(address: string, startId: string, o?: { tries?: number; every?: number; notBefore?: number; ask?: (url: string, init?: unknown) => Promise<Response>; sleep?(ms: number): Promise<void>; now?(): number; stop?(): boolean }): Promise<boolean>;
+  SLOW_LINK: { tries: number; every: number };
+  askingLater(stop: () => boolean): { tries: number; every: number; stop(): boolean };
+  waitingLines(): string[];
   MADE_LINK: { wait: number; tries: number; every: number };
   askingFor(o: { own: boolean; madeAt: number }): { notBefore?: number; tries?: number; every?: number };
   sharer(o: {
@@ -30,6 +35,7 @@ interface TunnelModule {
     tell(address: string | null): Promise<void>;
     say(lines: string[]): void;
     notAnswering: string;
+    later?(address: string, gone: () => boolean): Promise<boolean>;
     sleep?(ms: number): Promise<void>;
     now?(): number;
   }): { open(): Promise<Shared>; confirm(): Promise<Shared>; stop(): Promise<void>; address(): string | null };
@@ -306,6 +312,13 @@ describe("asking the public address who it is", () => {
 
   it("asks an address of the GM's own at once and briefly, and a link made this time late and for long", async () => {
     // The GM's own address exists already; one that leads elsewhere shouldn't hold the start up for minutes.
+    // And a made link that still hasn't answered is asked for about a quarter of an hour more (askingLater), unless there's no point.
+    const stop = () => false;
+    expect(tunnel.askingLater(stop)).toEqual({ tries: tunnel.SLOW_LINK.tries, every: tunnel.SLOW_LINK.every, stop });
+    expect(tunnel.SLOW_LINK.tries * tunnel.SLOW_LINK.every).toBeGreaterThanOrEqual(14 * 60_000);
+    let asks = 0;
+    expect(await tunnel.untilItAnswers("https://x.trycloudflare.com", "s1", { tries: 50, every: 1, sleep: async () => undefined, stop: () => asks >= 3, ask: async () => (asks++, Promise.reject(new Error("no such name"))) })).toBe(false);
+    expect(asks).toBe(3);
     expect(tunnel.askingFor({ own: true, madeAt: 5000 })).toEqual({});
     expect(tunnel.askingFor({ own: false, madeAt: 5000 })).toEqual({ notBefore: 5000 + tunnel.MADE_LINK.wait, tries: tunnel.MADE_LINK.tries, every: tunnel.MADE_LINK.every });
     // The asking outlasts the minute a resolver remembers "no such name" for.
@@ -356,6 +369,16 @@ describe("what the window says", () => {
     ]);
   });
 
+  it("while a made link still hasn't answered and the table is running without it", () => {
+    expect(tunnel.waitingLines()).toEqual([
+      "",
+      "  Not shared over the internet YET: the link hasn't started answering.",
+      "  Cloudflare is sometimes slow to make a new link work (minutes, on a bad day). This keeps trying",
+      "  for a quarter of an hour, and shows the link here when it works. Until then it's running for",
+      "  this computer only.",
+    ]);
+  });
+
   it("while the address is being asked for: a link that never answers is asked for a minute and a half", () => {
     expect(tunnel.checkingLines({ own: false })).toEqual(["Checking that the link leads to this table. A new link can take a minute or two to start answering…"]);
     expect(tunnel.checkingLines({ own: true })).toEqual(["Checking that your address leads to this table…"]);
@@ -376,7 +399,7 @@ describe("keeping a table shared while it runs (no program at all: the tunnel is
     stop(): Promise<void>;
   }
   /** A launcher's worth of stand-ins: what each start of the tunnel does, and what was told and said. */
-  function world(starts: (string | { fail: string })[], o: { answers?: (address: string, w: { tunnels: Fake[] }) => boolean | Promise<boolean>; tell?: (address: string | null) => void } = {}) {
+  function world(starts: (string | { fail: string })[], o: { answers?: (address: string, w: { tunnels: Fake[] }) => boolean | Promise<boolean>; tell?: (address: string | null) => void; later?: (address: string, gone: () => boolean, w: { tunnels: Fake[] }) => boolean | Promise<boolean> } = {}) {
     const tunnels: Fake[] = [];
     const told: (string | null)[] = [];
     const said: string[] = [];
@@ -410,6 +433,7 @@ describe("keeping a table shared while it runs (no program at all: the tunnel is
       },
       say: (lines) => void said.push(...lines),
       notAnswering: "The link didn't answer as this table.",
+      ...(o.later ? { later: async (address: string, gone: () => boolean) => o.later!(address, gone, w) } : {}),
       sleep: async (ms) => void (clock += ms),
       now: () => clock,
     });
@@ -444,6 +468,87 @@ describe("keeping a table shared while it runs (no program at all: the tunnel is
     expect(w.tunnels[0].stopped).toBe(true);
     expect(w.told).toEqual([null]);
     expect(w.share.address()).toBeNull();
+  });
+
+  // Cloudflare has been slow to make new links work since 15 December 2026 (cloudflared issue 1835: minutes,
+  // on a bad day; seen here on the 28th). A link made this time is asked for a good while longer, in the background.
+  it("keeps asking for a made link that hasn't answered yet, with the table running, and shows it when it answers", async () => {
+    let answer!: (led: boolean) => void;
+    const w = world([A], { answers: () => false, later: () => new Promise<boolean>((r) => (answer = r)) });
+    await w.share.open();
+    expect(await w.share.confirm()).toEqual({ waiting: true });
+    // The tunnel is left running and the app keeps its address (the link is asked for through it), but it isn't counted shared.
+    expect(w.tunnels[0].stopped).toBe(false);
+    expect(w.told).toEqual([]);
+    expect(w.share.address()).toBeNull();
+    expect(w.said).toEqual([]);
+    answer(true);
+    await w.settle();
+    expect(w.share.address()).toBe(A);
+    expect(w.said.join("\n")).toContain("The link has started answering.");
+    expect(w.said.join("\n")).toContain(`For players, over the internet:\n            ${A}`);
+    // From here on it's kept shared like any other: a tunnel that stops is started again.
+    w.tunnels[0].die();
+    await w.settle();
+    expect(w.tunnels).toHaveLength(2);
+  });
+
+  it("gives up on a made link that never answers: the tunnel is stopped, the app told, the window says why", async () => {
+    const w = world([A], { answers: () => false, later: () => false });
+    await w.share.open();
+    expect(await w.share.confirm()).toEqual({ waiting: true });
+    await w.settle();
+    expect(w.tunnels[0].stopped).toBe(true);
+    expect(w.told).toEqual([null]);
+    expect(w.share.address()).toBeNull();
+    expect(w.said).toEqual(tunnel.notSharedLines("The link still hadn't started answering after a quarter of an hour."));
+  });
+
+  it("stops asking when the tunnel stops during the longer wait, and says it isn't shared", async () => {
+    let sawGone = false;
+    const w = world([A], {
+      answers: () => false,
+      later: (_a, gone, { tunnels }) => {
+        tunnels[0].die();
+        sawGone = gone();
+        return false;
+      },
+    });
+    await w.share.open();
+    await w.share.confirm();
+    await w.settle();
+    expect(sawGone).toBe(true);
+    expect(w.said).toEqual(tunnel.notSharedLines("The tunnel stopped before its link started answering."));
+    expect(w.told).toEqual([null]);
+    // Not started again: it never was shared.
+    expect(w.tunnels).toHaveLength(1);
+  });
+
+  it("says nothing more when the launcher is stopped during the longer wait", async () => {
+    let answer!: (led: boolean) => void;
+    let gone!: () => boolean;
+    const w = world([A], { answers: () => false, later: (_a, g) => ((gone = g), new Promise<boolean>((r) => (answer = r))) });
+    await w.share.open();
+    await w.share.confirm();
+    await w.share.stop();
+    expect(gone()).toBe(true);
+    answer(true);
+    await w.settle();
+    expect(w.said).toEqual([]);
+    expect(w.told).toEqual([]);
+    expect(w.share.address()).toBeNull();
+    expect(w.tunnels[0].stopped).toBe(true);
+  });
+
+  it("asks longer for a link made again mid-session too, before calling it lost", async () => {
+    const w = world([A, B], { answers: (address) => address === A, later: () => true });
+    await w.share.open();
+    await w.share.confirm();
+    w.tunnels[0].die();
+    await w.settle();
+    expect(w.share.address()).toBe(B);
+    expect(w.said.join("\n")).toContain("The new link hasn't started answering yet. Still trying…");
+    expect(w.said.join("\n")).toContain("The link for players has CHANGED");
   });
 
   it("doesn't fall over when the tunnel stops while its address is being asked", async () => {

@@ -42,7 +42,7 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { DUNGEON_WORKER, homeAddresses, serverOptions, untilCron } from "./options.mjs";
 import { listenOnlyHere } from "./private.mjs";
 import { MIN_PASSWORD_INTERNET, SHARES, askForAddress, askForPassword, askForSharing, dataFolder, readSettings, shareProblem, writeSettings } from "./settings.mjs";
-import { askingFor, checkingLines, notSharedLines, sharedLines, sharer, startTunnel, stopLeftover, tunnelProgram, untilItAnswers } from "./tunnel.mjs";
+import { askingFor, askingLater, checkingLines, notSharedLines, sharedLines, sharer, startTunnel, stopLeftover, tunnelProgram, untilItAnswers, waitingLines } from "./tunnel.mjs";
 import { READY, checkForUpdate, clearDownloads, fetchInstaller, handOver, readInstalled, readSource, systemName, versionLabel } from "./update.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -245,6 +245,8 @@ async function main() {
               return t;
             }),
           answers: (address) => untilItAnswers(address, startId, askingFor({ own: !!ownAddress, madeAt })),
+          // A link made this time that hasn't answered by then is asked for longer, with the table running: Cloudflare can be minutes making its name.
+          later: ownAddress ? undefined : (address, gone) => untilItAnswers(address, startId, askingLater(gone)),
           tell: (address) => mf.setOptions(convertV4MiniflareOptions(optionsFor(address).runtime)),
           say: (lines) => console.log(lines.join("\n")),
           notAnswering: ownAddress
@@ -280,10 +282,13 @@ async function main() {
 
   // The link is shown only once the public address has answered as this very copy.
   let link = null;
+  /** A made link that hasn't answered yet: the table starts without it, and the window says when it does (tunnel.mjs). */
+  let waiting = false;
   if (share && !notShared) {
     console.log(checkingLines({ own: !!ownAddress }).join("\n"));
     const confirmed = await share.confirm();
     if (confirmed.address) link = confirmed.address;
+    else if (confirmed.waiting) waiting = true;
     else notShared = confirmed.why;
   }
 
@@ -300,7 +305,7 @@ async function main() {
           ? ["", `  On other devices on your home network${others.length > 1 ? ", the first of these that works" : ""}:`, ...others.map((a) => `            ${a}`), "  (Your firewall may ask about \"workerd\", the program that runs it: allow it, or they can't connect. Voice chat only works on this computer: browsers want HTTPS for microphones.)"]
           : ["", "  It's shared with your home network, but this computer has no home-network address just now."]
         : []),
-      ...(internet ? (link ? sharedLines({ address: link, own: !!ownAddress }) : notSharedLines(notShared)) : []),
+      ...(internet ? (link ? sharedLines({ address: link, own: !!ownAddress }) : waiting ? waitingLines() : notSharedLines(notShared)) : []),
       `  Data:     ${dataDir}`,
       `  Guide:    ${address}/guide#own-computer`,
       "",

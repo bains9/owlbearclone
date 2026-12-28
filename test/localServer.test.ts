@@ -490,6 +490,10 @@ describe("the launcher, sharing over the internet", () => {
     const saying = text.indexOf('console.log(checkingLines({ own: !!ownAddress }).join("\\n"));');
     expect(saying).toBeGreaterThan(ready);
     expect(saying).toBeLessThan(asked);
+    // A link made this time that hasn't answered yet is asked for longer while the table runs (tunnel.mjs askingLater),
+    // and the window says it's still trying where it would have said the link.
+    expect(text).toContain("later: ownAddress ? undefined : (address, gone) => untilItAnswers(address, startId, askingLater(gone)),");
+    expect(text).toContain("...(internet ? (link ? sharedLines({ address: link, own: !!ownAddress }) : waiting ? waitingLines() : notSharedLines(notShared)) : []),");
     // (How it asks, and for how long, is tunnel.mjs askingFor: test/tunnel.test.ts.)
     expect(text).toContain("answers: (address) => untilItAnswers(address, startId, askingFor({ own: !!ownAddress, madeAt })),");
   });

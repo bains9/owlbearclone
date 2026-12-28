@@ -5126,6 +5126,7 @@ export const GUIDE: GuideSection[] = [
         ],
         "notes": [
           "The link works while the window is open. Closing the window closes the way in.",
+          "On some days Cloudflare takes a few minutes to make a new link work. The window then says it isn't shared yet, and keeps trying for a quarter of an hour: leave it open, and the link shows there when it works.",
           "The link is new every time you start Tabletop. Send your players the new one each session.",
           "A player's browser remembers who they are for one address. At a new link every player joins as a new person: they type their name again, and their tokens and characters aren't theirs until you hand them back.",
           "So this link suits a one-night game, or trying it out. For a campaign, see \"Keep the same link every time\".",
@@ -5271,6 +5272,7 @@ export const GUIDE: GuideSection[] = [
           "If it says the GM password is too short: start Tabletop with `--setup` and choose one of at least 12 characters.",
           "If it says the tunnel didn't start, or didn't give an address in time: check this computer is online, close the window, and start Tabletop again.",
           "If it says the link didn't answer as this table: close the window and start Tabletop again. A new link is made.",
+          "If it says the link still hadn't started answering after a quarter of an hour: Cloudflare was slow to make new links work. Start Tabletop again later. A web address of your own doesn't have this wait.",
           "If it says Cloudflare isn't giving this computer a new link just now: Tabletop was started too many times in a short while. Wait an hour or so, then start it again.",
           "If it says your address didn't answer as this table: in Cloudflare, check the tunnel's address is the one you typed, and that it sends visitors to `http://localhost:5230`, or to your port if you changed it.",
           "If it says the tunnel program isn't in this copy: run the newest installer. It keeps your rooms."

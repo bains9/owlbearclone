@@ -260,6 +260,20 @@ export async function stopLeftover(pidFile, exe) {
  */
 export const MADE_LINK = { wait: 8000, tries: 45, every: 2000 };
 
+/**
+ * How a made link that hasn't answered in MADE_LINK's time is asked after that, with the table
+ * already running (the sharer's `later`): every five seconds for a quarter of an hour. Since
+ * 15 December 2026 Cloudflare has at times taken minutes to make a new link's name (its own
+ * people say so: cloudflared issue 1835, where two to fourteen minutes were seen); on the 28th
+ * here, links' names weren't there two and a half minutes on.
+ */
+export const SLOW_LINK = { tries: 180, every: 5000 };
+
+/** How untilItAnswers asks then. `stop`: whether there's no point any more (the tunnel has gone, or the launcher is stopping). */
+export function askingLater(stop) {
+  return { tries: SLOW_LINK.tries, every: SLOW_LINK.every, stop };
+}
+
 /** How untilItAnswers asks: an address of the GM's own at once and briefly; a link made at `madeAt`, as MADE_LINK says. */
 export function askingFor({ own, madeAt }) {
   return own ? {} : { notBefore: madeAt + MADE_LINK.wait, tries: MADE_LINK.tries, every: MADE_LINK.every };
@@ -269,11 +283,13 @@ export function askingFor({ own, madeAt }) {
  * Asks the public address who it is until it answers as this running copy (the value the
  * launcher made at this start, which the app says back in /api/me), or gives up. A new address
  * takes a few seconds to exist (`notBefore`: the time before which it isn't asked at all, see
- * MADE_LINK), and an address of the GM's own may lead somewhere else entirely.
+ * MADE_LINK), and an address of the GM's own may lead somewhere else entirely. `stop`: asked
+ * before each ask, and true ends it there with no answer.
  */
-export async function untilItAnswers(address, startId, { tries = 15, every = 2000, notBefore = 0, ask = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now } = {}) {
+export async function untilItAnswers(address, startId, { tries = 15, every = 2000, notBefore = 0, ask = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now, stop = () => false } = {}) {
   if (now() < notBefore) await sleep(notBefore - now());
   for (let i = 0; i < tries; i++) {
+    if (stop()) return false;
     try {
       // An address that takes the request and never answers mustn't hold the table's start up.
       const res = await ask(`${address}/api/me`, { redirect: "manual", signal: AbortSignal.timeout(10_000) });
@@ -297,6 +313,8 @@ const TOO_MANY = /^Cloudflare isn't giving this computer a new link just now/;
  *   answers(address) whether that address leads to this running copy (untilItAnswers)
  *   tell(address)    tells the app its public address, or null for none (the runtime's options)
  *   say(lines)       the window
+ *   later(address, gone)  optional, for a link made this time: asks it for much longer (askingLater);
+ *                    gone() says there's no point any more
  *
  * open() is called before the runtime starts, because the app is started knowing its address;
  * confirm() once it's up. The table counts as shared only after confirm() has had an answer.
@@ -304,10 +322,15 @@ const TOO_MANY = /^Cloudflare isn't giving this computer a new link just now/;
  * minutes, with the app told when the address is a different one. Whenever it turns out not to
  * be shared, the app is told it has no public address, and the window says why.
  *
+ * With `later`, a link that hasn't answered when confirm() has asked isn't given up on: confirm()
+ * says { waiting: true }, the table starts for this computer, and the link is asked for in the
+ * background. The window is told when it answers, or when it's given up on at last. The app
+ * keeps the address meanwhile, since the link is asked for through the app.
+ *
  * Whatever tunnel is alive, answered for or not, is the one stop() stops: there is never a
  * second, and never one this has lost track of.
  */
-export function sharer({ open, answers, tell, say, notAnswering, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now }) {
+export function sharer({ open, answers, tell, say, notAnswering, later = null, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now }) {
   /** The tunnel that's running, if one is. */
   let current = null;
   /** The address the app was last told. */
@@ -346,6 +369,18 @@ export function sharer({ open, answers, tell, say, notAnswering, sleep = (ms) =>
     if (current === tunnel) current = null;
     if (live && !stopping && !restarting) void restart();
   }
+  /** A link made at the start that hadn't answered in time: asked for longer, behind a table that's already running. */
+  async function late(tunnel) {
+    const led = await later(tunnel.address, () => stopping || current !== tunnel).catch(() => false);
+    if (stopping) return;
+    if (current !== tunnel) return void (await unshare("The tunnel stopped before its link started answering."));
+    if (!led) {
+      await drop(tunnel);
+      return void (await unshare("The link still hadn't started answering after a quarter of an hour."));
+    }
+    live = true;
+    say(["", "The link has started answering.", ...sharedLines({ address: tunnel.address, own: false })]);
+  }
   async function restart() {
     restarting = true;
     const before = told;
@@ -380,7 +415,11 @@ export function sharer({ open, answers, tell, say, notAnswering, sleep = (ms) =>
             continue;
           }
         }
-        const led = await answers(next.address);
+        let led = await answers(next.address);
+        if (!led && later && !stopping && current === next) {
+          say(["", "The new link hasn't started answering yet. Still trying…"]);
+          led = await later(next.address, () => stopping || current !== next).catch(() => false);
+        }
         if (stopping) return void (await drop(next));
         // It stopped again while its address was being asked: round once more.
         if (current !== next) continue;
@@ -408,7 +447,7 @@ export function sharer({ open, answers, tell, say, notAnswering, sleep = (ms) =>
         return { why };
       }
     },
-    /** Once the runtime is up. { address } when the address has answered as this copy, or { why } it isn't shared. */
+    /** Once the runtime is up. { address } when the address has answered as this copy, { waiting: true } when a made link is still being asked for, or { why } it isn't shared. */
     async confirm() {
       if (why) return { why };
       const tunnel = current;
@@ -419,7 +458,10 @@ export function sharer({ open, answers, tell, say, notAnswering, sleep = (ms) =>
       }
       const led = await answers(tunnel.address);
       if (current !== tunnel) await unshare(early, true);
-      else if (!led) {
+      else if (!led && later) {
+        void late(tunnel);
+        return { waiting: true };
+      } else if (!led) {
         await drop(tunnel);
         await unshare(notAnswering, true);
       } else live = true;
@@ -464,6 +506,17 @@ export function sharedLines({ address, own }) {
  */
 export function checkingLines({ own }) {
   return [own ? "Checking that your address leads to this table…" : "Checking that the link leads to this table. A new link can take a minute or two to start answering…"];
+}
+
+/** When a made link hasn't answered yet and the table has started without it (the sharer's `later`). */
+export function waitingLines() {
+  return [
+    "",
+    "  Not shared over the internet YET: the link hasn't started answering.",
+    "  Cloudflare is sometimes slow to make a new link work (minutes, on a bad day). This keeps trying",
+    "  for a quarter of an hour, and shows the link here when it works. Until then it's running for",
+    "  this computer only.",
+  ];
 }
 
 /** When the GM chose the internet and it couldn't be done. */

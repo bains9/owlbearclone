@@ -118,6 +118,11 @@ describe("the guide, on a table that runs on its GM's own computer", () => {
     const tunnel = read("local-server/tunnel.mjs");
     expect(tunnel).toContain("NOT shared over the internet: ");
     expect(all).toContain("NOT shared over the internet");
+    // A link Cloudflare is slow to make: the guide says the window keeps trying, and what it says if it gives up.
+    expect(tunnel).toContain("for a quarter of an hour, and shows the link here when it works.");
+    expect(all).toContain("keeps trying for a quarter of an hour");
+    expect(tunnel).toContain("The link still hadn't started answering after a quarter of an hour.");
+    expect(all).toContain("the link still hadn't started answering after a quarter of an hour");
     expect(tunnel).toContain("The link for players has CHANGED.");
     expect(tunnel).toContain(".trycloudflare\\.com");
     expect(all).toContain("`trycloudflare.com`");
