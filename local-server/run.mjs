@@ -42,7 +42,7 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { DUNGEON_WORKER, homeAddresses, serverOptions, untilCron } from "./options.mjs";
 import { listenOnlyHere } from "./private.mjs";
 import { MIN_PASSWORD_INTERNET, SHARES, askForAddress, askForPassword, askForSharing, dataFolder, readSettings, shareProblem, writeSettings } from "./settings.mjs";
-import { askingFor, notSharedLines, sharedLines, sharer, startTunnel, stopLeftover, tunnelProgram, untilItAnswers } from "./tunnel.mjs";
+import { askingFor, checkingLines, notSharedLines, sharedLines, sharer, startTunnel, stopLeftover, tunnelProgram, untilItAnswers } from "./tunnel.mjs";
 import { READY, checkForUpdate, clearDownloads, fetchInstaller, handOver, readInstalled, readSource, systemName, versionLabel } from "./update.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -281,6 +281,7 @@ async function main() {
   // The link is shown only once the public address has answered as this very copy.
   let link = null;
   if (share && !notShared) {
+    console.log(checkingLines({ own: !!ownAddress }).join("\n"));
     const confirmed = await share.confirm();
     if (confirmed.address) link = confirmed.address;
     else notShared = confirmed.why;

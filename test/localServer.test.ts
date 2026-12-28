@@ -486,6 +486,10 @@ describe("the launcher, sharing over the internet", () => {
     const asked = text.indexOf("await share.confirm()", ready);
     expect(asked).toBeGreaterThan(ready);
     expect(asked).toBeLessThan(text.indexOf("sharedLines({"));
+    // And the window says it's asking, before it asks: the wait can be a long one.
+    const saying = text.indexOf('console.log(checkingLines({ own: !!ownAddress }).join("\\n"));');
+    expect(saying).toBeGreaterThan(ready);
+    expect(saying).toBeLessThan(asked);
     // (How it asks, and for how long, is tunnel.mjs askingFor: test/tunnel.test.ts.)
     expect(text).toContain("answers: (address) => untilItAnswers(address, startId, askingFor({ own: !!ownAddress, madeAt })),");
   });

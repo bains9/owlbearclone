@@ -35,6 +35,7 @@ interface TunnelModule {
   }): { open(): Promise<Shared>; confirm(): Promise<Shared>; stop(): Promise<void>; address(): string | null };
   sharedLines(o: { address: string; own: boolean }): string[];
   notSharedLines(why: string): string[];
+  checkingLines(o: { own: boolean }): string[];
   movedLines(address: string): string[];
 }
 
@@ -353,6 +354,11 @@ describe("what the window says", () => {
       "  NOT shared over the internet: The tunnel didn't give an address in time.",
       "  It's running for this computer only. Close this window and start it again to try once more.",
     ]);
+  });
+
+  it("while the address is being asked for: a link that never answers is asked for a minute and a half", () => {
+    expect(tunnel.checkingLines({ own: false })).toEqual(["Checking that the link leads to this table. A new link can take a minute or two to start answering…"]);
+    expect(tunnel.checkingLines({ own: true })).toEqual(["Checking that your address leads to this table…"]);
   });
 
   it("when a made address changes while it runs", () => {

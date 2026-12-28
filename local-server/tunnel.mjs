@@ -456,6 +456,16 @@ export function sharedLines({ address, own }) {
   ];
 }
 
+/**
+ * While the address is asked for (untilItAnswers), before the window has said anything else. A
+ * link that never answers is asked for a minute and a half, and the table's own address isn't
+ * shown until that's over: seen on 28 December 2026, when Cloudflare gave out links whose names
+ * it never made, and the window sat at "Opening a way in" for 100 seconds.
+ */
+export function checkingLines({ own }) {
+  return [own ? "Checking that your address leads to this table…" : "Checking that the link leads to this table. A new link can take a minute or two to start answering…"];
+}
+
 /** When the GM chose the internet and it couldn't be done. */
 export function notSharedLines(why) {
   return ["", `  NOT shared over the internet: ${why}`, "  It's running for this computer only. Close this window and start it again to try once more."];
