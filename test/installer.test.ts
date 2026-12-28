@@ -374,9 +374,13 @@ describe("what a copy is built with", () => {
     expect(() => packager.dungeonCheckout(["--dungeon", "/no/such/folder"], {}, () => undefined)).toThrow(/isn't a Dungeon checkout/);
     expect(() => packager.dungeonCheckout([], { DUNGEON_DIR: "/no/such/folder" }, () => undefined)).toThrow(/isn't a Dungeon checkout/);
     expect(() => packager.dungeonCheckout([], {}, () => "/no/such/folder")).toThrow(/isn't a Dungeon checkout/);
-    // Only a Dungeon that can be told Table's port, in place of one address for it.
-    expect(packager.dungeonProblem("const port = Number(env.TABLE_PORT);")).toBeNull();
+    // Only a Dungeon that can be told Table's port, in place of one address for it; and only one that,
+    // beside a table, answers at the computer's own addresses alone (a visitor through the table's
+    // internet link can otherwise ask for it by name).
+    const keepsHome = `return new Response("This Dungeon isn't shared at this address.", { status: 421 });`;
+    expect(packager.dungeonProblem(`const port = Number(env.TABLE_PORT); ${keepsHome}`)).toBeNull();
     expect(packager.dungeonProblem('new URL("/api/dungeon/hop", env.TABLE_URL)')).toMatch(/from before it could run beside a table/);
+    expect(packager.dungeonProblem("const port = Number(env.TABLE_PORT);")).toMatch(/could be asked for through the table's internet link/);
     expect(packager.optionValue(["--as", "Trial", "--keep"], "--as")).toBe("Trial");
     expect(packager.optionValue(["--keep"], "--as")).toBeUndefined();
     expect(() => packager.optionValue(["--as"], "--as")).toThrow(/needs something after it/);

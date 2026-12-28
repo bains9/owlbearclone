@@ -199,7 +199,11 @@ export function dungeonCheckout(args, env = process.env, fromLocal = () => local
 /** Why a built Dungeon can't run beside the app on a GM's own computer, or null when it can. */
 export function dungeonProblem(worker) {
   // Only a Dungeon that takes Table's port, in place of one address for it, can be beside it.
-  return worker.includes("TABLE_PORT") ? null : "This Dungeon is from before it could run beside a table on a GM's own computer (its Worker knows no TABLE_PORT). Use a newer one.";
+  if (!worker.includes("TABLE_PORT")) return "This Dungeon is from before it could run beside a table on a GM's own computer (its Worker knows no TABLE_PORT). Use a newer one.";
+  // And only one that, beside a table, answers at the computer's own addresses alone (Dungeon's worker/beside.ts):
+  // the runtime lets a visitor name the Worker they want, so an older one could be asked for through the table's internet link.
+  if (!/Dungeon isn.{1,2}t shared at this address/.test(worker)) return "This Dungeon is from before it kept to the computer's own addresses beside a table: it could be asked for through the table's internet link. Use a newer one.";
+  return null;
 }
 
 /**
